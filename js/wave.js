@@ -35,16 +35,28 @@ export function controls(q, hol) {
     return [mix(zs, ze, e), mix(ys, ye, e)];
   };
   const wB = 4.8;
-  const back = t => [wB * Math.pow(t, 1.35), h * mix(0.5 + 0.5 * Math.cos(Math.PI * Math.pow(t, 1.35)), Math.pow(1 - Math.pow(t, 1.35), 2) * (1 + 0.5 * t), e)];
+  // dos : sommet bombé puis longue pente douce, jamais un toit
+  const backZ = z => { const k = 1 / Math.cosh(z / mix(1.9, 1.62, e)); return [z, h * Math.pow(k, 1.55) * (1 - sstep(3.2, wB, z))]; };
   // ---- lèvre balistique
   const vz = mix(0.46, 0.84, hol), vy = mix(0.16, 0.26, hol);
   const tHit = (vy + Math.sqrt(vy * vy + 2 * (lipY - 0.03))) * mix(0.8, 1, hol);
   const tau = Math.min(tHit, Math.max(0, -q) * mix(0.95, 0.82, hol));
-  const lip0 = [0.02, lipY];
-  const jet = s => [lip0[0] - vz * s, lip0[1] + vy * s - 0.5 * s * s];
-  const jetN = s => { const a = vy - s, l = Math.hypot(a, vz); return [a / l, vz / l]; };
-  const th = s => mix(0.17, 0.045, clamp(s / Math.max(tau, 0.001), 0, 1)) * mix(0.75, 1, hol);
-  const w = sstep(0.55, -0.35, q);
+  // le nez de la lèvre au moment où elle part : un bourrelet plein. Chaque point est ensuite lancé en
+  // balistique, le bout d'abord : la nappe s'étire et s'amincit d'elle-même, sans jamais se plier
+  const nez = [[0.002, 0.886], [-0.006, 0.908], [-0.020, 0.930], [-0.036, 0.952], [-0.046, 0.976],      // dessous -> bout
+    [-0.032, 1.000], [0.004, 1.020], [0.056, 1.032], [0.112, 1.032]];                                    // bout -> dessus
+  const lance = [0.10, 0.32, 0.58, 0.84, 1, 0.985, 0.76, 0.47, 0.19], ep = [0, 0, 0, 0.004, 0.022, 0.050, 0.082, 0.118, 0.142], dy0 = lipY - 0.86;
+  const jet = k => {
+    const l = lance[k], s = tau * l, x = -vz * s, y = vy * s - 0.5 * s * s, a = [nez[k][0] + x, nez[k][1] + dy0 + y];
+    const vv = vy - s, n = Math.hypot(vv, vz), t = ep[k] * mix(0.75, 1, hol), b = [-0.040 * l + x + vv / n * t, 0.885 + 0.055 * l + dy0 + y + vz / n * t], m = sstep(0.05, 0.75, tau);
+    return [mix(a[0], b[0], m), mix(a[1], b[1], m)];
+  };
+  const w = sstep(1.15, -0.10, q);
+  // sommet de l'épaule : arrondi, de plus en plus serré à l'approche de la cassure
+  const Lf = Math.hypot(wF, h - yT) * 1.12, rc = mix(0.85, 0.20, sstep(4.5, 0.9, q)), top = d => {     // d : distance au sommet, <0 devant
+    if (Math.abs(d) >= rc) return d < 0 ? front(1 + d / Lf) : backZ(d);
+    const F = front(1 - rc / Lf), B = backZ(rc), C = [0, h * 1.01], t = (d + rc) / (2 * rc), u = 1 - t; return [u * u * F[0] + 2 * u * t * C[0] + t * t * B[0], u * u * F[1] + 2 * u * t * C[1] + t * t * B[1]];
+  };
   // ---- mousse (rouleau)
   const c = sstep(mix(-1.6, -2.75, hol), mix(-3.4, -4.7, hol), q);
   const hb = mix(0.66, 0.5, sstep(-4.5, -7, q));
@@ -58,17 +70,16 @@ export function controls(q, hol) {
   P.push([-9, 0], [-6.6, 0], [-4.9, 0], [Math.min(-3.4, z4 - 1.0), 0.0], [z4 - 0.5, yT * 0.55], [z4, yT]);
   for (let i = 6; i <= 27; i++) {
     let u;                                     // non cassée
-    if (i <= 12) u = front((i - 5) * 0.12);
-    else if (i <= 17) u = front([0.87, 0.9, 0.935, 0.97, 1][i - 13]);
-    else if (i <= 21) { const s = 0.012 * (i - 17); u = back(s); }
-    else u = back([0.09, 0.2, 0.36, 0.55, 0.77, 1][i - 22]);
+    if (i <= 12) u = top(((i - 5) * 0.12 - 1) * Lf);
+    else if (i <= 17) u = top(([0.872, 0.904, 0.938, 0.970, 1][i - 13] - 1) * Lf);
+    else if (i <= 21) u = top([0.045, 0.105, 0.18, 0.27][i - 18] * mix(1.9, 1, e));
+    else u = top([0.40 * mix(1.5, 1, e), 0.95, 1.55, 2.35, 3.4, wB][i - 22]);
     let b;                                     // lèvre jetée
     if (i <= 12) {
       const ph = (i - 5) / 7 * phiMax;
       b = [-aw * Math.sin(phiMax > Math.PI / 2 ? Math.PI / 2 : phiMax) + aw * Math.sin(ph), yT + (lipY - yT) * (1 - Math.cos(ph)) / (1 - Math.cos(phiMax))];
-    } else if (i <= 17) b = jet(tau * [0.16, 0.4, 0.66, 0.9, 1][i - 13]);
-    else if (i <= 21) { const s = tau * [0.92, 0.68, 0.4, 0.14][i - 18], p = jet(s), n = jetN(s), t = th(s); b = [p[0] + n[0] * t, p[1] + n[1] * t]; }
-    else if (i === 22) b = [lip0[0] + 0.16, 1.0];
+    } else if (i <= 21) b = jet(i - 13);
+    else if (i === 22) b = [0.24, 1.016];
     else b = u;
     let p = [mix(u[0], b[0], w), mix(u[1], b[1], w)];
     if (c > 0) { const g = bore[i - 6]; p = [mix(p[0], g[0], c), mix(p[1], g[1], c)]; }
@@ -103,7 +114,7 @@ export function buildTables(sun) {
       for (let c = COLS - 2; c > tipC; c--) { s -= Math.hypot(T[o + c * 4 + 4] - T[o + c * 4], T[o + c * 4 + 5] - T[o + c * 4 + 1]); T[o + c * 4 + 2] = s; }
     }
     // visibilité du ciel et épaisseur d'eau, par lancer de rayons 2D dans la section
-    const RS = 4, CS = 4;
+    const RS = 4, CS = 4, KA = 2.2;
     const sl = Math.hypot(sun.z, sun.y) || 1, sd = [sun.z / sl, sun.y / sl];
     const hit = (o, pz, py, dz, dy, skip, want) => {
       let best = 1e9;
@@ -126,11 +137,17 @@ export function buildTables(sun) {
         if (dz * nz + dy * ny > -0.05 && hit(o, T[i] + nz * 0.01, T[i + 1] + ny * 0.01, dz, dy, c, false) > 1e8) vis += wgt;
       }
       // l'eau traversée : on entre par derrière la surface, vers le soleil et un peu à l'opposé de la normale
+      // un cône de rayons, pas un seul : les rides dispersent la lumière, aucun bord net ne doit apparaître
       let dz = sd[0] * 0.75 - nz * 0.6, dy = sd[1] * 0.75 - ny * 0.6; const dl = Math.hypot(dz, dy) || 1; dz /= dl; dy /= dl;
       if (dz * nz + dy * ny > -0.12) { dz = -nz; dy = -ny; }
-      const t = hit(o, T[i] - nz * 0.004, T[i + 1] - ny * 0.004, dz, dy, c, true);
-      A[i] = vis / tot; A[i + 1] = Math.min(t, 6);
+      let tr = 0, tw = 0; for (let k = -3; k <= 3; k++) {
+        const a = k * 0.19, ca = Math.cos(a), sa = Math.sin(a), ez = dz * ca - dy * sa, ey = dz * sa + dy * ca, wg = Math.exp(-k * k * 0.16); if (ez * nz + ey * ny > -0.05) continue;
+        tr += wg * Math.exp(-KA * Math.min(6, hit(o, T[i] - nz * 0.004, T[i + 1] - ny * 0.004, ez, ey, c, true))); tw += wg;
+      }
+      A[i] = vis / tot; A[i + 1] = tw ? tr / tw : 0;
     }
+    const lisse = (dr, dc) => { const B = new Map(); for (let r = 0; r < ROWS; r += RS) for (let c = 0; c < COLS; c += CS) { let s = 0, w = 0; for (let k = -2; k <= 2; k++) { const rr = r + k * dr * RS, c2 = c + k * dc * CS, g = [1, 4, 6, 4, 1][k + 2]; if (rr < 0 || c2 < 0 || rr >= ROWS || c2 >= COLS) continue; s += g * A[(rr * COLS + c2) * 4 + 1]; w += g; } B.set((r * COLS + c) * 4 + 1, s / w); } for (const [i, v] of B) A[i] = v; };
+    lisse(1, 0); lisse(0, 1); lisse(1, 0); lisse(0, 1); for (let r = 0; r < ROWS; r += RS) for (let c = 0; c < COLS; c += CS) { const i = (r * COLS + c) * 4 + 1; A[i] = Math.min(6, -Math.log(Math.max(A[i], 1e-6)) / KA); }
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {    // étalement de la grille grossière
       const r0 = Math.min(Math.floor(r / RS) * RS, ROWS - RS), c0 = Math.min(Math.floor(c / CS) * CS, COLS - CS);
       const r1 = Math.min(r0 + RS, ROWS - RS), c1 = Math.min(c0 + CS, COLS - CS), fr = clamp((r - r0) / RS, 0, 1), fc = clamp((c - c0) / CS, 0, 1);
@@ -233,7 +250,7 @@ vec4 tabS(sampler2D t,float q,float u,float hol){
 // bruit 1D lissé, périodique (les cellules bouclent avec la période commune de l'eau)
 float rnd1(float x,int per){ float i=floor(x),f=x-i; f=f*f*(3.-2.*f); uvec2 k=uvec2(((ivec2(int(i),int(i)+1)%per)+per)%per); k=k*747796405u+2891336453u; k=((k>>((k>>28u)+4u))^k)*277803737u; k=(k>>22u)^k; vec2 r=vec2(k)/4294967295.; return mix(r.x,r.y,f); }
 // la lèvre ne part jamais d'un bloc : elle avance par langues, puis par doigts
-float ragged(float xa,float t){ return (rnd1(xa/5.+t*.05,192)-.5)*.62+(rnd1(xa/1.6,600)-.5)*.30+(rnd1(xa/.5,1920)-.5)*.13; }
+float ragged(float xa,float t){ return (rnd1(xa/7.5+t*.05,128)-.5)*.40+(rnd1(xa/2.5,384)-.5)*.16+(rnd1(xa/.6,1600)-.5)*.05; }
 uniform vec4 uWater; uniform float uTime;
 float gQ; // stade local, lèvre déchiquetée comprise
 // section à la distance d du déferlement (d peut différer de x : particules nées plus tôt)
@@ -241,9 +258,9 @@ vec4 waveSec(float x,float d,float u){
   float H=waveH(x),hol=waveHol(x),HE=H*mix(1.,.001,smoothstep(13.,62.,abs(d))); float q=d/H;
   float k=smoothstep(U_LIP0-.02,U_LIP0+.09,u)*smoothstep(U_CREST+.09,U_CREST-.02,u)*smoothstep(-3.,-1.5,q)*smoothstep(4.,1.2,q); if(k>0.) q+=ragged(x+uWater.x,uTime)*k*mix(1.,.62,smoothstep(.2,1.4,q))*mix(1.,.12,smoothstep(-.35,-1.2,q)); // en fin de chute, un petit retard devient un grand écart : on resserre
   gQ=q; vec4 p=tabS(tProf,q,u,hol)*H; p.y*=HE/H; float zc=waveBend(d); // au loin, seule la hauteur s'efface
-  float cr=smoothstep(.085,.0,abs(u-U_TIP))*smoothstep(-.5,.5,q)*smoothstep(5.,2.,q); if(cr>0.){ float xa=x+uWater.x; float pk=1.-abs(2.*rnd1(xa/2.4+7.,400)-1.); p.y+=cr*HE*(.085*(rnd1(xa/6.4+uTime*.06,150)-.5)+.060*(pk*pk-.35)+.034*(rnd1(xa/.75,1280)-.5)+.016*(rnd1(xa/.3,3200)-.5)); } // crête : bosses larges, pointes, frange
-  float bd=smoothstep(.062,.0,abs(u-U_TIP))*smoothstep(1.3,.1,q)*smoothstep(-2.2,-1.5,q); if(bd>0.){ float xa=x+uWater.x; float fi=rnd1(xa/.95+3.,1024)*.62+rnd1(xa/.34,2880)*.38; fi=smoothstep(.34,.92,fi); fi=fi*.95-.18*rnd1(xa/.22,4320);
-    float ch=smoothstep(.3,-1.2,q); vec2 dj=mix(vec2(-.85,.42),vec2(-.42,-.95),ch); bd*=bd*(.55+.45*hol)*HE*.19; p.x+=dj.x*fi*bd; p.y+=dj.y*fi*bd; }
+  float ut=u-U_TIP, cr=smoothstep(.13,.0,abs(ut))*smoothstep(-.9,.5,q)*smoothstep(5.,2.,q); if(cr>0.){ float xa=x+uWater.x; p.y+=cr*HE*(.050*(rnd1(xa/6.4+uTime*.06,150)-.5)+.024*(rnd1(xa/2.1+7.,457)-.5)+.009*(rnd1(xa/.75,1280)-.5)); } // crête : longues ondulations, petites rides
+  float bd=smoothstep(ut<0.?.045:.020,.0,abs(ut))*smoothstep(.0,-.6,q)*smoothstep(-2.4,-1.6,q); if(bd>0.){ float xa=x+uWater.x; float fi=rnd1(xa/2.4+3.,400)*.55+rnd1(xa/.75,1280)*.45; fi=smoothstep(.25,.95,fi)-.40; // bord de la nappe : langues et doigts, dans le sens du jet
+    float ch=smoothstep(.0,-1.2,q); vec2 dj=mix(vec2(-.95,.10),vec2(-.42,-.95),ch); bd*=HE*.085; p.x+=dj.x*fi*bd; p.y+=dj.y*fi*bd; }
   return vec4(x,p.y,p.x+zc,p.z+zc);
 }
 // xyz : position ; w : abscisse curviligne

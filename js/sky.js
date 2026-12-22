@@ -2,9 +2,9 @@
 import { THREE, G, raw, fsMesh, SKY_GLSL } from './core.js';
 
 export const MOODS = {
-  dore: { nom: 'Fin d’après-midi', deep: [.0025, .038, .072], glow: [.030, .52, .54], expo: .86, sunSize: 1, warm: [1.02, 1, .97] },
-  midi: { nom: 'Plein soleil', deep: [.003, .052, .098], glow: [.035, .56, .64], expo: .86, sunSize: 1, warm: [1, 1, 1] },
-  soir: { nom: 'Coucher de soleil', deep: [.008, .026, .042], glow: [.20, .66, .56], expo: 1.0, sunSize: 1.6, warm: [1.03, .99, .98] },
+  dore: { nom: 'Fin d’après-midi', deep: [.0040, .036, .058], glow: [.055, .50, .44], expo: .86, sunSize: 1, warm: [1.02, 1, .97] },
+  midi: { nom: 'Plein soleil', deep: [.0040, .046, .080], glow: [.050, .54, .53], expo: .86, sunSize: 1, warm: [1, 1, 1] },
+  soir: { nom: 'Coucher de soleil', deep: [.013, .070, .150], glow: [.26, .60, .66], expo: 1.04, sunSize: 1.6, warm: [1.03, .99, .98] },
 };
 const cache = {};
 export async function loadSky(renderer, name, onProgress) {
@@ -18,7 +18,7 @@ export async function loadSky(renderer, name, onProgress) {
     const t = new THREE.Texture(img); t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
     return { t, meta };
   })();
-  return cache[name];
+  cache[name].catch(() => { delete cache[name]; }); return cache[name];
 }
 export function useSky(s, mood) {
   const m = s.meta; G.tSky.value = s.t; G.uSun.value.fromArray(m.sun); G.uSunCol.value.fromArray(m.sunColor);
@@ -32,7 +32,7 @@ export function skyMesh() {
     fragmentShader: SKY_GLSL + `in vec3 vD; out vec4 o; uniform float uSize;
       void main(){ vec3 d=normalize(vD); vec2 uv=skyUV(d); vec2 gx=dFdx(uv),gy=dFdy(uv); gx.x-=floor(gx.x+.5); gy.x-=floor(gy.x+.5); vec3 c=skyDec(textureGrad(tSky,uv,gx*.7,gy*.7).rgb); // sans trait au raccord
         float m=dot(d,uSun), a=acos(clamp(m,-1.,1.)); float lum=dot(c,vec3(.33)); float open=smoothstep(3.,.9,lum/max(dot(uAmbFwd,vec3(.33)),.01)*.35);
-        c+=uSunCol*(smoothstep(.0105,.0085,a/uSize)*16.*mix(.35,1.,open)+.30*exp(-a*26./uSize)+.05*exp(-a*7.));
+        c+=uSunCol*(smoothstep(.0118,.0050,a/uSize)*13.*mix(.35,1.,open)+.30*exp(-a*26./uSize)+.05*exp(-a*7.));
         o=vec4(min(c,vec3(60.)),1.); }`,
   });
   const q = fsMesh(m); q.renderOrder = 10; q.onBeforeRender = (r, s, cam) => { const v = cam.matrixWorld.clone().setPosition(0, 0, 0); u.uInv.value.multiplyMatrices(v, cam.projectionMatrixInverse); };

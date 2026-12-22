@@ -86,24 +86,24 @@ const float C0=900.,C1=3000.;
 float cloud(vec3 p,bool fine){ float h=(p.y-C0)/(C1-C0); if(h<0.||h>1.) return 0.;
  vec3 q=p+vec3(uSeed*1000.,0.,uSeed*700.);
  vec4 w=texture(tN,vec3(q.x,0.,q.z)/23000.+vec3(.1,.37,.2)), w2=texture(tN,vec3(q.x,0.,q.z)/8200.+vec3(.6,.11,.4));
- float cov=clamp((w.x*.45+w2.x*.55-uCov-.11*(1.-smoothstep(3500.,13000.,length(p.xz))))/.12,-.25,1.); if(cov<=-.25) return 0.;
+ float cov=clamp((w.x*.45+w2.x*.55-uCov-.11*(1.-smoothstep(3500.,13000.,length(p.xz))))/.12-.75*smoothstep(20000.,52000.,length(p.xz)),-.25,1.); if(cov<=-.25) return 0.;
  vec3 wq=q+vec3(180.,0.,120.)*h; vec4 n=texture(tN,wq/3900.); 
  float s=1.05*cov-1.25*pow(h/uTall,1.15)+.95*(n.y-.52)+.35*(n.x-.5); if(s<-.62) return 0.;
- vec4 f=texture(tN,wq/1500.+vec3(.3,.1,.7)); s+=.55*(f.y-.5); if(!fine) return smoothstep(-.02,.3,s+.03)*smoothstep(0.,.03,h);
- vec4 g=texture(tN,q/520.+vec3(.2,.6,.1)), k=texture(tN,q/170.); s+=.30*(g.y-.5)+.17*(k.y-.5)+.07*(k.w-.5);
- return smoothstep(.0,.26,s)*smoothstep(0.,.02+.02*f.z,h); }
+ vec4 f=texture(tN,wq/1500.+vec3(.3,.1,.7)); s+=.55*(f.y-.5); float ba=h-.045*n.x-.05*f.y, fd=exp(-length(p.xz)/26000.); if(!fine) return smoothstep(-.02,.3,s+.03)*smoothstep(-.01,.06,ba);
+ vec4 g=texture(tN,q/520.+vec3(.2,.6,.1)), k=texture(tN,q/170.); s+=(.30*(g.y-.5)+.17*(k.y-.5)+.07*(k.w-.5))*mix(.35,1.,fd);
+ return smoothstep(.0,mix(.55,.26,fd),s)*smoothstep(0.,.07+.05*g.y,ba+.02*(k.y-.5)); }
 float lightOD(vec3 p){ float s=0.,st=45.; for(int i=0;i<9;i++){ p+=uSun*st; s+=cloud(p,i<5)*st; st*=1.45; } return s; }
 vec4 clouds(vec3 d,vec3 skyC,vec3 zen,vec3 hor,float j){ vec3 p0=vec3(0.,RE+4.,0.); float ta=sph(p0,d,RE+C0),tb=sph(p0,d,RE+C1); if(d.y<0.||ta>90000.) return vec4(0.,0.,0.,1.);
- tb=min(tb,ta+60000.); vec3 st=sunT(vec3(0.,RE+1800.,0.))*uSunI; float m=dot(d,uSun); float T=1.; vec3 L=vec3(0.); float t=ta; float big=clamp((tb-ta)/90.,60.,260.),sm=big*.16; t+=j*sm; bool in_=false; int miss=0; float dist=0.,dw=0.;
+ tb=min(tb,ta+60000.); vec3 st=sunT(vec3(0.,RE+1800.,0.))*uSunI; float m=min(dot(d,uSun),mix(.90,.988,smoothstep(.06,.30,uSun.y))); float T=1.; vec3 L=vec3(0.); float t=ta; float big=clamp((tb-ta)/90.,60.,260.),sm=big*.16; t+=j*sm; bool in_=false; int miss=0; float dist=0.,dw=0.;
  for(int i=0;i<900&&t<tb&&T>.01;i++){ vec3 q=p0+d*t; vec3 c=vec3(q.x,length(q)-RE,q.z); 
   if(!in_){ if(cloud(c,false)>0.){ in_=true; miss=0; t-=big; t=max(t,ta); } else t+=big; continue; }
   float dn=cloud(c,true); if(dn>.001){ miss=0; float k=dn*.075; float od=lightOD(c)*.075; float h=(c.y-C0)/(C1-C0);
    vec3 S=vec3(0.); float a=1.,b=1.,g=1.; for(int o_=0;o_<4;o_++){ S+=st*a*exp(-od*b)*(hg(m,.82*g)*.35+hg(m,-.15*g)*.25+hg(m,.35*g)*.4); a*=.55; b*=.32; g*=.55; }
    S*=2.1*mix(1.,1.-exp(-k*60.-.25),.5);
    S+=mix(hor*.55+zen*.15,zen*.75+hor*.35,smoothstep(0.,.7,h))*uTint*.32*mix(.55,1.,exp(-dn*1.2)); 
-   float e=exp(-k*sm); L+=T*S*(1.-e); dist+=t*T*(1.-e); dw+=T*(1.-e); T*=e; } else if(++miss>7) in_=false;
+   float e=exp(-k*sm); L+=T*S*(1.-e); dist+=t*T*(1.-e); dw+=T*(1.-e); T*=e; } else if(++miss>14) in_=false;
   t+=sm; }
- dist/=max(dw,1e-4); float ap=exp(-dist/38000.); L=mix(skyC*(1.-T),L,ap); return vec4(L,T); }
+ dist/=max(dw,1e-4); float ap=exp(-dist/24000.); L=mix(skyC*(1.-T),L,ap); return vec4(L,T); }
 float cirrus(vec3 d){ if(d.y<.02) return 0.; vec2 p=d.xz/(d.y+.12)*.9; p=mat2(.86,.5,-.5,.86)*p; float w=texture(tN,vec3(p*.09,.3)).x; p.x*=.32; p+=.35*vec2(w); float a=texture(tN,vec3(p*.35,.7)).x*.5+texture(tN,vec3(p*.9,.2)).x*.3+texture(tN,vec3(p*2.3,.5)).x*.2; return smoothstep(.62,1.,a+w*.3-.08)*smoothstep(.02,.25,d.y); }
 // ---------- île : boîte [x0..], côte vers z=-1500
 const vec2 B0=vec2(-5200.,-1350.), BS=vec2(${(GX * CELL).toFixed(1)},${(GZ * CELL).toFixed(1)});

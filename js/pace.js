@@ -21,6 +21,6 @@ export class Pace {
     // rythme plus lent mais parfaitement régulier : c'est l'écran qui a changé, pas la charge
     if (m > P * 1.3 && s[36] - s[4] < m * .16) { if (++this.same === 1) this.k0 = this.k; if (this.same > 3) { this.P = m; this.k = this.k0; this.reset(); return; } } else this.same = 0;
     if (this.late > .05) { this.calm = 0; if (this.rose) this.hold = Math.min(90, this.hold * 2.5); this.rose = false; this.k = Math.max(this.min, this.k * (this.late > .3 ? .84 : .92)); }
-    else { this.calm += 40 * P; if (this.calm > this.hold && this.k < 1) { this.k = Math.min(1, this.k * 1.05); this.calm = 0; this.rose = true; } }
+    else { this.calm += 40 * P; if (this.calm > this.hold && this.k < 1) { this.k = Math.min(1, this.k * 1.10); this.calm = 0; this.rose = true; } }
   }
 }

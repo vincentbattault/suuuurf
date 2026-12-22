@@ -8,6 +8,9 @@ export class Hud {
   }
   progress(p) { $('barre').style.transform = `scaleX(${p})`; }
   ready() { document.body.classList.add('pret'); setTimeout(() => $('charge').hidden = true, 900); $('b-jouer').focus({ preventScroll: true }); }
+  // au chargement : les écrans sont affichés une fois derrière le rideau (à peine translucide, sinon le navigateur ne les dessine pas)
+  rideau(v) { $('charge').style.opacity = v ? '.996' : ''; }
+  essai(v) { if (v) { this.trick('Cutback', 1234567890, 1, {}); this.trick('Tube', 100, 1, { kind: 'tube', t: 2.5, big: true }); this.tube(1.5); this.toast('Lumière'); this.score(1234567890, 3, .5); } else { this.tube(0); clearTimeout(this.tt); $('toast').classList.remove('la'); $('toast').textContent = ''; $('figures').replaceChildren(); this.shown = 0; this.score(0, 0, 0); } }
   fatal(t) { $('charge-txt').textContent = t; $('charge').hidden = false; $('piste').hidden = true; }
   mood(n) { for (const b of $('ciels').children) b.setAttribute('aria-pressed', b.dataset.m === n); }
   menu(v, best) { $('menu').hidden = !v; $('fin').hidden = true; $('jeu').hidden = v; if (v) { $('record').textContent = best ? `Ton record : ${nf.format(best)}` : ''; $('b-jouer').focus({ preventScroll: true }); } else document.activeElement?.blur?.(); }
