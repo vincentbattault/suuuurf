@@ -135,19 +135,19 @@ gl_Position=projectionMatrix*viewMatrix*p;
   }
   /* s : turn (-1..1, + = vers la vague), crouch 0..1, air 0..1, grab '', tube 0..1, speed, paddle 0..1 (1 = couché), bump, fall 0..1 */
   update(dt, s) {
-    this.t += dt; const t = this.t, P = this.P, R = this.R, wob = Math.sin(t * 1.7) * .5 + Math.sin(t * 2.9 + 1) * .5, turn = s.turn, up = Math.max(0, turn), dn = Math.max(0, -turn), gr = s.grab, air = s.air;
+    this.t += dt; const t = this.t, P = this.P, R = this.R, wob = Math.sin(t * 1.7) * .5 + Math.sin(t * 2.9 + 1) * .5, turn = s.turn, up = Math.max(0, turn), dn = Math.max(0, -turn), gr = s.grab, air = s.air, fk = this.fk = damp(this.fk || 0, s.fakie || 0, 7, dt);
     this.u.uTube.value = s.tube; const c = clamp(s.crouch + .012 * wob, 0, 1.05);
     // pieds : bien écartés, l'avant ouvert à 40°, l'arrière en travers
     const yF = this.deckY(.30), yB = this.deckY(-.56), foot = .087; const fF = V(.30, yF + foot, -.015), fB = V(-.56, yB + foot, .0), aF = .68, aB = .10;
     // bassin : bas, genoux rentrés
     const hp = V(-.12 + .06 * up - .05 * dn + .05 * s.pump, mix(.745, .40, c) + .05, -.06 - .12 * c + .17 * up - .15 * dn + .012 * wob);
     if (gr) { hp.y = mix(hp.y, .39, .9); hp.z -= gr === 'method' ? -.1 : .03; } const H = this.hip.to(hp, dt);
-    const hY = .62 + .10 * dn - .14 * up; R[0].setFromEuler(_e.set(.20 + .30 * c, hY, 0, 'YXZ'));
+    const hY = mix(.62, .02, fk) + .10 * dn - .14 * up; R[0].setFromEuler(_e.set(.20 + .30 * c, hY, 0, 'YXZ'));
     // buste
-    let tY = .82 + .42 * dn - .30 * up + .12 * s.tube, tP = .30 + .44 * c + .10 * up - .06 * dn, tR = .30 * up - .30 * dn; if (gr === 'indy') { tP += .55; tY -= .60; } else if (gr === 'nose') { tP += .45; tY += .35; } else if (gr === 'method') { tP -= .25; tY += .55; } else if (air > .5) { tY += .25 * Math.sign(s.spin) * Math.min(1, Math.abs(s.spin) * .25); }
+    let tY = mix(.82, -.42, fk) + .42 * dn - .30 * up + .12 * s.tube, tP = .30 + .44 * c + .10 * up - .06 * dn, tR = .30 * up - .30 * dn; if (gr === 'indy') { tP += .55; tY -= .60; } else if (gr === 'nose') { tP += .45; tY += .35; } else if (gr === 'method') { tP -= .25; tY += .55; } else if (air > .5) { tY += .25 * Math.sign(s.spin) * Math.min(1, Math.abs(s.spin) * .25); }
     const cy = this.chY.to(tY, dt), cp = this.chP.to(tP, dt), cr = this.chR.to(tR, dt); const qc = Q().setFromEuler(_e.set(cp, cy, 0, 'YXZ')); qc.premultiply(_q.setFromAxisAngle(X, cr)); R[2].copy(qc); R[1].copy(R[0]).slerp(qc, .5);
     P[0].copy(H); const ch = (i, p) => P[i].copy(rest[i]).sub(rest[p]).applyQuaternion(R[p]).add(P[p]); ch(1, 0); ch(2, 1); ch(3, 2);
-    const hd = this.hdY.to(1.30 - .22 * up + .16 * dn + (air > .5 ? .25 * clamp(s.spin * .2, -1, 1) : 0), dt); R[4].setFromEuler(_e.set(.10 + .06 * c - .10 * up, hd, 0, 'YXZ')).premultiply(_q.setFromAxisAngle(X, cr * .35 - (s.roll || 0) * .4)); R[3].copy(R[2]).slerp(R[4], .5); ch(4, 3); ch(5, 2); ch(8, 2); ch(11, 0); ch(14, 0);
+    const hd = this.hdY.to(mix(1.30, -1.22, fk) - .22 * up + .16 * dn + (air > .5 ? .25 * clamp(s.spin * .2, -1, 1) : 0), dt); R[4].setFromEuler(_e.set(.10 + .06 * c - .10 * up, hd, 0, 'YXZ')).premultiply(_q.setFromAxisAngle(X, cr * .35 - (s.roll || 0) * .4)); R[3].copy(R[2]).slerp(R[4], .5); ch(4, 3); ch(5, 2); ch(8, 2); ch(11, 0); ch(14, 0);
     // jambes
     const kF = V(Math.sin(aF) * .9 - .14, .10, Math.cos(aF)), kB = V(.50 + .18 * c, .05, 1);
     this.limb(11, 12, 13, fF, kF, LEN.cuisse, LEN.tibia, Z); this.limb(14, 15, 16, fB, kB, LEN.cuisse, LEN.tibia, Z);

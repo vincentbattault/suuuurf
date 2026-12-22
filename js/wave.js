@@ -233,7 +233,7 @@ vec4 tabS(sampler2D t,float q,float u,float hol){
 // bruit 1D lissé, périodique (les cellules bouclent avec la période commune de l'eau)
 float rnd1(float x,int per){ float i=floor(x),f=x-i; f=f*f*(3.-2.*f); uvec2 k=uvec2(((ivec2(int(i),int(i)+1)%per)+per)%per); k=k*747796405u+2891336453u; k=((k>>((k>>28u)+4u))^k)*277803737u; k=(k>>22u)^k; vec2 r=vec2(k)/4294967295.; return mix(r.x,r.y,f); }
 // la lèvre ne part jamais d'un bloc : elle avance par langues, puis par doigts
-float ragged(float xa,float t){ return (rnd1(xa/3.75+t*.05,256)-.5)*.78+(rnd1(xa/1.25,768)-.5)*.42+(rnd1(xa/.4,2400)-.5)*.17; }
+float ragged(float xa,float t){ return (rnd1(xa/5.+t*.05,192)-.5)*.62+(rnd1(xa/1.6,600)-.5)*.30+(rnd1(xa/.5,1920)-.5)*.13; }
 uniform vec4 uWater; uniform float uTime;
 float gQ; // stade local, lèvre déchiquetée comprise
 // section à la distance d du déferlement (d peut différer de x : particules nées plus tôt)
@@ -241,9 +241,9 @@ vec4 waveSec(float x,float d,float u){
   float H=waveH(x),hol=waveHol(x),HE=H*mix(1.,.001,smoothstep(13.,62.,abs(d))); float q=d/H;
   float k=smoothstep(U_LIP0-.02,U_LIP0+.09,u)*smoothstep(U_CREST+.09,U_CREST-.02,u)*smoothstep(-3.,-1.5,q)*smoothstep(4.,1.2,q); if(k>0.) q+=ragged(x+uWater.x,uTime)*k*mix(1.,.62,smoothstep(.2,1.4,q))*mix(1.,.12,smoothstep(-.35,-1.2,q)); // en fin de chute, un petit retard devient un grand écart : on resserre
   gQ=q; vec4 p=tabS(tProf,q,u,hol)*H; p.y*=HE/H; float zc=waveBend(d); // au loin, seule la hauteur s'efface
-  float cr=smoothstep(.085,.0,abs(u-U_TIP))*smoothstep(-.5,.5,q)*smoothstep(5.,2.,q); p.y+=cr*HE*.045*(rnd1((x+uWater.x)/1.6,600)+.6*rnd1((x+uWater.x)/.6,1600)-.8);
+  float cr=smoothstep(.085,.0,abs(u-U_TIP))*smoothstep(-.5,.5,q)*smoothstep(5.,2.,q); if(cr>0.){ float xa=x+uWater.x; float pk=1.-abs(2.*rnd1(xa/2.4+7.,400)-1.); p.y+=cr*HE*(.085*(rnd1(xa/6.4+uTime*.06,150)-.5)+.060*(pk*pk-.35)+.034*(rnd1(xa/.75,1280)-.5)+.016*(rnd1(xa/.3,3200)-.5)); } // crête : bosses larges, pointes, frange
   float bd=smoothstep(.062,.0,abs(u-U_TIP))*smoothstep(1.3,.1,q)*smoothstep(-2.2,-1.5,q); if(bd>0.){ float xa=x+uWater.x; float fi=rnd1(xa/.95+3.,1024)*.62+rnd1(xa/.34,2880)*.38; fi=smoothstep(.34,.92,fi); fi=fi*.95-.18*rnd1(xa/.22,4320);
-    float ch=smoothstep(.3,-1.2,q); vec2 dj=mix(vec2(-.85,.42),vec2(-.42,-.95),ch); bd*=bd*(.35+.65*hol)*HE*.13; p.x+=dj.x*fi*bd; p.y+=dj.y*fi*bd; }
+    float ch=smoothstep(.3,-1.2,q); vec2 dj=mix(vec2(-.85,.42),vec2(-.42,-.95),ch); bd*=bd*(.55+.45*hol)*HE*.19; p.x+=dj.x*fi*bd; p.y+=dj.y*fi*bd; }
   return vec4(x,p.y,p.x+zc,p.z+zc);
 }
 // xyz : position ; w : abscisse curviligne

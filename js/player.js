@@ -9,13 +9,14 @@ export class Player {
   constructor(wave, ev) { this.w = wave; this.ev = ev; this.f = {}; this.pos = V(); this.quat = Q(); this.vel = V(); this.nrm = V(0, 1, 0); this.zen = false; this.best = 0; this.reset(); }
   reset() {
     const w = this.w; w.reset(); this.mode = 'depart'; this.t = 0; this.X = 0; w.xb = -13; w.H0 = 5.2; this.u = U_LIP0 * .93; this.V = 5; this.th = -.15; this.psi = this.th; this.turn = 0; this.steer = 0; this.vX = 8;
-    this.crouch = .4; this.pump = 0; this.tube = 0; this.tubeT = 0; this.score = 0; this.combo = 0; this.comboT = 0; this.air = null; this.airK = 0; this.grab = ''; this.spinV = 0; this.revert = 0; this.roll = 0; this.fallT = 0; this.load = 0; this.gload = 1; this.lastV = V(); this.top = 0; this.dist = 0; this.tricks = 0; this.longTube = 0; this.maxAir = 0; this.hist = []; this.idle = 0; this.cut = 0; this.paddle = 1; this.flipV = 0; this.wob = 0; this.hn = .8; this.slide = 0; this.landT = 9; this.sunk = false; this.bot = 0; this.stall = 0; this.vp = undefined; this.om = 0; this.bdx = 0; this.vel.set(0, 0, 0);
+    this.crouch = .4; this.pump = 0; this.tube = 0; this.tubeT = 0; this.score = 0; this.combo = 0; this.comboT = 0; this.air = null; this.airK = 0; this.grab = ''; this.spinV = 0; this.revert = 0; this.roll = 0; this.fallT = 0; this.load = 0; this.gload = 1; this.lastV = V(); this.top = 0; this.dist = 0; this.tricks = 0; this.longTube = 0; this.maxAir = 0; this.hist = []; this.idle = 0; this.cut = 0; this.paddle = 1; this.flipV = 0; this.wob = 0; this.hn = .8; this.slide = 0; this.landT = 9; this.sunk = false; this.bot = 0; this.stall = 0; this.vp = undefined; this.om = 0; this.bdx = 0; this.fakie = false; this.vel.set(0, 0, 0);
     this.place();
   }
   frame() { return this.w.frame(this.X, this.u, this.f); }
-  orient(f, th, roll, out) {      // nez dans la direction th de la face, dessus = normale
-    const n = _a.copy(f.ex).multiplyScalar(Math.cos(th)).addScaledVector(f.eu, Math.sin(th)), up = _b.copy(f.n), r = _c.crossVectors(n, up).normalize();
-    _m.makeBasis(n, up, r); out.setFromRotationMatrix(_m); return out.multiply(_q.setFromAxisAngle(_x, roll)).multiply(_q2.setFromAxisAngle(_z, .045 + clamp(this.V - 9, 0, 6) * .004));
+  get sens() { return this.fakie ? -1 : 1; }   // 1 : nez devant, -1 : fakie, l'arrière de la planche mène
+  orient(f, th, roll, out) {      // planche dans la direction th de la face, dessus = normale
+    const s = this.sens, n = _a.copy(f.ex).multiplyScalar(s * Math.cos(th)).addScaledVector(f.eu, s * Math.sin(th)), up = _b.copy(f.n), r = _c.crossVectors(n, up).normalize();
+    _m.makeBasis(n, up, r); out.setFromRotationMatrix(_m); return out.multiply(_q.setFromAxisAngle(_x, roll * s)).multiply(_q2.setFromAxisAngle(_z, s * (.045 + clamp(this.V - 9, 0, 6) * .004)));
   }
   place() { const f = this.frame(); this.pos.set(0, f.y, f.z).addScaledVector(f.n, .055); this.nrm.copy(f.n); this.orient(f, this.th, this.roll, this.quat); }
   add(name, pts, o = {}) {
@@ -96,13 +97,13 @@ export class Player {
     a.yaw += this.spinV * dt; a.flip += this.flipV * dt;
     if (inp.jump && a.t > .10) { const g = inp.up ? 'nose' : inp.down ? 'method' : 'indy'; if (left > .18) { this.grab = g; a.grabT += dt; a.grabs[g] = (a.grabs[g] || 0) + dt; } else this.grab = ''; } else this.grab = '';
     this.crouch = damp(this.crouch, left < .22 ? .35 : this.grab ? .95 : .68, 10, dt); this.turn = damp(this.turn, clamp(this.spinV * .10, -.6, .6), 8, dt); this.roll = damp(this.roll, 0, 6, dt);
-    const e = sstep(.05, .97, k); this.quat.copy(a.q0).slerp(a.q1, e).multiply(_q.setFromAxisAngle(_y, -a.yaw)).multiply(_q2.setFromAxisAngle(_z, a.flip)); this.nrm.set(0, 1, 0);
+    const e = sstep(.05, .97, k); this.quat.copy(a.q0).slerp(a.q1, e).multiply(_q.setFromAxisAngle(_y, -a.yaw)).multiply(_q2.setFromAxisAngle(_z, a.flip * this.sens)); this.nrm.set(0, 1, 0);
     if (a.t >= a.T) this.land();
   }
   land() {
     const a = this.air, w = this.w; let turns = a.yaw / PI; const nt = Math.round(turns), ey = Math.abs(turns - nt) * PI, nf = Math.round(a.flip / (2 * PI)), ef = Math.abs(a.flip - nf * 2 * PI); this.air = null; this.u = a.u; this.psi = this.th = a.th1; this.V = this.V1; this.mode = 'ride'; this.landT = 0; this.om = 0; this.ev.land?.(a.hop ? .35 : clamp(a.max / 4, .5, 1.2));
     if (!this.zen && (ey > 1.12 || ef > 1.05)) { this.wipe('Réception ratée'); return; } const clean = ey < .45 && ef < .5; if (!clean) { this.wob = 1; this.V *= .72; }
-    this.revert = wrapPi(a.yaw); if (Math.abs(this.revert) > 2.6) this.revert = Math.sign(this.revert) * PI; const deg = Math.abs(nt) * 180, gn = { indy: 'Indy', nose: 'Nose grab', method: 'Method' }, gb = Object.entries(a.grabs).sort((x, y) => y[1] - x[1])[0], gs = gb && gb[1] > .16 ? gn[gb[0]] : '';
+    if (nt & 1) this.fakie = !this.fakie; this.revert = a.yaw - nt * PI;      /* demi-tour posé : on repart dans ce sens-là, et on y reste */ const deg = Math.abs(nt) * 180, gn = { indy: 'Indy', nose: 'Nose grab', method: 'Method' }, gb = Object.entries(a.grabs).sort((x, y) => y[1] - x[1])[0], gs = gb && gb[1] > .16 ? gn[gb[0]] : '';
     const fl = nf ? (nf > 0 ? 'Backflip' : 'Frontflip') : ''; let name = ''; if (nf) name = (Math.abs(nf) > 1 ? 'Double ' : '') + (deg >= 180 ? (nf > 0 ? 'Rodeo ' : 'Misty ') + deg : fl.toLowerCase().replace(/^./, c => Math.abs(nf) > 1 ? c : c.toUpperCase())); else if (deg >= 180) name = deg === 180 ? 'Air reverse' : 'Air ' + deg; else name = a.hop ? '' : gs ? '' : 'Air'; if (a.hop && deg >= 180) name = deg === 180 ? 'Pop reverse' : 'Pop ' + deg; if (gs) name = name ? name + ' ' + gs : gs + (a.hop ? '' : ' air'); if (!name) return;
     const pts = (a.hop ? 60 : 240 + a.max * 95) + deg * 1.5 + Math.abs(nf) * 620 + (gb ? Math.min(gb[1], 1.2) * 330 : 0); this.add(name, pts * (clean ? 1 : .5), { kind: 'air', sketchy: !clean, h: a.max, big: deg >= 360 || nf !== 0 || a.max > 4 });
   }

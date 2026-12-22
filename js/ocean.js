@@ -16,7 +16,7 @@ function spectrum(tile, lmin, lmax, slope, spread, seed) {      // composantes e
 class WaveTex {
   constructor(tile, lmin, lmax, slope, spread, seed, size) {
     const s = spectrum(tile, lmin, lmax, slope, spread, seed); this.tile = tile;
-    this.rt = target(size, size, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
+    this.rt = target(size, size, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: size > 256 ? 2 : 1 });
     this.pass = new Pass(`uniform vec4 uK[${WAVES}]; uniform float uP[${WAVES}]; uniform float uT,uL;
       void main(){ float h=0.; vec2 s=vec2(0.); for(int i=0;i<${WAVES};i++){ vec4 k=uK[i]; float a=6.28318531*dot(k.xy,vUv)-mod(k.w*uT,6.28318531)+uP[i]; float w=exp(1.35*(sin(a)-1.)); h+=k.z*(w-.42); s+=k.z*1.35*w*cos(a)*k.xy*6.28318531/uL; } o=vec4(h,s,dot(s,s)); }`,
       { uK: { value: s.k }, uP: { value: s.p }, uT: { value: 0 }, uL: { value: tile } });
@@ -29,7 +29,7 @@ export class Ocean {
     this.A = new WaveTex(64, 4, 30, .16, .9, 77, 256);
     this.B = new WaveTex(12, .35, 4.5, .24, 1.25, 1234, 512);
     // écume : R dentelle, V bulles, B paquets, A filaments
-    this.foam = target(2048, 2048, { type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
+    this.foam = target(2048, 2048, { type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 2 });
     new Pass(HASH_GLSL + `
       float bord(vec2 p,int n){ vec2 v=voro(p*float(n),n); return v.y-v.x; } // 0 sur la paroi d'une alvéole
       // dentelle : parois d'alvéoles à quatre échelles ; les plus fines n'apparaissent que là où la mousse est dense
@@ -42,14 +42,14 @@ export class Ocean {
         float st=fbm(vec2(p.x,p.y+w.x*.05),24,4)*.6+vnoise(p*vec2(140.,20.),20)*.0+fbm(p+.5,90,2)*.4;
         o=vec4(clamp(l,0.,1.),bub,clump,st); }`).render(R, this.foam);
     // sillage : tuile torique en coordonnées d'eau
-    this.WT = 48; this.wake = target(1024, 1024, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+    this.WT = 48; this.wake = target(1024, 1024, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 1 });
     R.setRenderTarget(this.wake); R.setClearColor(0, 0); R.clear();
     this.initWake();
 
     this.u = {
       ...G, tProf: { value: tex.prof }, tAux: { value: tex.aux }, uWave: { value: new THREE.Vector4() }, uPh: { value: new THREE.Vector4() },
       tA: { value: this.A.rt.texture }, tB: { value: this.B.rt.texture }, tFoam: { value: this.foam.texture }, tWake: { value: this.wake.texture },
-      uDeep: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uSurfer: { value: new THREE.Vector4(0, 0, 0, 0) }, uDx: { value: .135 / quality },
+      uDeep: { value: new THREE.Vector3() }, uGlow: { value: new THREE.Vector3() }, uSurfer: { value: new THREE.Vector4(0, 0, 0, 0) }, uDx: { value: 8 * .135 / quality },
     };
     this.geo = this.geometry(quality);
     const vs = this.vs();
@@ -57,19 +57,27 @@ export class Ocean {
     this.mat = raw({ uniforms: this.u, vertexShader: vs, fragmentShader: this.fs(), side: THREE.DoubleSide }); this.matLip = raw({ uniforms: this.u, defines: { LEVRE: 1 }, vertexShader: vs, fragmentShader: this.fs(), side: THREE.DoubleSide, alphaToCoverage: true });
     this.mesh = new THREE.Mesh(this.geo, [this.mat, this.matLip]); this.mesh.frustumCulled = false;
     this.shadowMat = raw({ uniforms: { ...this.u, uLight: { value: new THREE.Matrix4() } }, defines: { SHADOW: 1 }, vertexShader: vs, fragmentShader: 'out vec4 o; void main(){ o=vec4(1.); }', side: THREE.DoubleSide, colorWrite: false });
-    this.shadowMesh = new THREE.Mesh(this.geo, this.shadowMat); this.shadowMesh.frustumCulled = false;
+    this.shadowMesh = new THREE.Mesh(this.geoS, this.shadowMat); this.shadowMesh.frustumCulled = false;
   }
   geometry(q) {
     const us = [], ex = [], seg = (a, b, n, last) => { for (let i = 0; i < n + (last ? 1 : 0); i++) { us.push(mix(a, b, i / n)); ex.push(0); } }, k = q;
     const F = 34, far = (s) => { for (let i = 0; i < F; i++) { const t = s < 0 ? 1 - i / F : (i + 1) / F; us.push(s < 0 ? 0 : 1); ex.push(s * 5 * (Math.pow(1800, t) - 1)); } };
     far(-1); seg(0, U_TROUGH, Math.round(24 * k)); seg(U_TROUGH, U_LIP0, Math.round(84 * k)); seg(U_LIP0, U_TIP, Math.round(46 * k), true);
     seg(U_TIP + 1 / (COLS - 1), U_CREST, Math.round(44 * k)); seg(U_CREST, 1, Math.round(46 * k), true); far(1);
-    const xs = [], x0 = -34, x1 = 17, dx = .135 / k; for (let x = x0; x <= x1; x += dx) xs.push(x); const grow = (s, x) => { let h = dx; const r = []; while (Math.abs(x) < 9500) { h *= 1.05; x += s * h; r.push(x); } return r; }; xs.unshift(...grow(-1, x0).reverse()); xs.push(...grow(1, x1));
-    const NX = xs.length, NU = us.length, pos = new Float32Array(NX * NU * 3), idx = new Uint32Array((NX - 1) * (NU - 1) * 6);
+    const xs = [], x0 = -34, x1 = 17, dx = .135 / k; for (let x = x0; x <= x1; x += dx) xs.push(x); const grow = (s, x) => { let h = dx; const r = []; while (Math.abs(x) < 9500) { h *= 1.06; x += s * h; r.push(x); } return r; };
+    const L = grow(-1, x0), Rr = grow(1, x1); while ((L.length + xs.length + Rr.length - 1) % 8) Rr.push(Rr.at(-1) * 1.06); xs.unshift(...L.reverse()); xs.push(...Rr);
+    const NX = xs.length, NU = us.length, pos = new Float32Array(NX * NU * 3), idx = [[], []], sh = [];
     for (let i = 0, o = 0; i < NX; i++) { const x = xs[i]; for (let j = 0; j < NU; j++) { pos[o++] = x; pos[o++] = us[j]; pos[o++] = ex[j]; } }
-    const lev = (i, j) => xs[i] > -30 && xs[i] < 22 && Math.abs(us[j] - U_TIP) < .064 && !ex[j], parts = [0, 0]; let o = 0;
-    for (const L of [false, true]) { for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NU - 1; j++) { if (lev(i, j) !== L) continue; const p = i * NU + j; idx[o++] = p; idx[o++] = p + 1; idx[o++] = p + NU; idx[o++] = p + 1; idx[o++] = p + NU + 1; idx[o++] = p + NU; } parts[+L] = o; }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.addGroup(0, parts[0], 0); g.addGroup(parts[0], parts[1] - parts[0], 1); return g;
+    // pas des colonnes selon la rangée : fin sur la lèvre, large au loin. Un triangle plus petit qu'un pixel coûte cher et ne se voit pas
+    const pas = us.map((u, j) => ex[j] ? 8 : u < U_TROUGH * .6 ? 4 : u < U_LIP0 - .04 ? 2 : u < U_CREST + .10 ? 1 : u < .92 ? 2 : 4);
+    const lev = (i, j) => xs[i] > -30 && xs[i] < 22 && Math.abs(us[j] - U_TIP) < .064 && !ex[j];
+    for (let j = 0; j < NU - 1; j++) { const a = pas[j], b = pas[j + 1], S = Math.max(a, b), V = (i, k) => i * NU + j + k;
+      for (let i = 0; i < NX - 1; i += S) { const I = idx[+lev(i, j)];
+        if (a === b) I.push(V(i, 0), V(i, 1), V(i + S, 0), V(i, 1), V(i + S, 1), V(i + S, 0));
+        else { const f = a < b ? 0 : 1, c = 1 - f, s = Math.min(a, b), h = i + S / 2; for (let k = i; k < i + S; k += s) I.push(V(k, f), V(k < h ? i : i + S, c), V(k + s, f)); I.push(V(i, c), V(i + S, c), V(h, f)); } } }
+    for (let j = 0; j < NU - 2; j += 2) { if (ex[j] || ex[j + 2] || us[j] < U_TROUGH * .5 || us[j] > .95) continue; for (let i = 0; i < NX - 2; i += 2) { if (Math.abs(xs[i]) > 60) continue; const p = i * NU + j; sh.push(p, p + 2, p + 2 * NU, p + 2, p + 2 * NU + 2, p + 2 * NU); } }
+    const P = new THREE.BufferAttribute(pos, 3), g = new THREE.BufferGeometry(); g.setAttribute('position', P); g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx[0].concat(idx[1])), 1)); g.addGroup(0, idx[0].length, 0); g.addGroup(idx[0].length, idx[1].length, 1);
+    this.geoS = new THREE.BufferGeometry(); this.geoS.setAttribute('position', P); this.geoS.setIndex(new THREE.BufferAttribute(new Uint32Array(sh), 1)); return g;
   }
   vs() {
     return WAVE_GLSL + `
@@ -144,17 +152,18 @@ void main(){
   float D=patches*mix(1.,.84,face)*(1.-.3*smoothstep(150.,900.,dist));
   if(back){
     float cur=smoothstep(-.1,-2.0,q); 
-    D=max(D,lipOn*mix(1.12,.60,pow(lipL,.7))*(.52+.95*clump)*smoothstep(U_CREST+.14,U_CREST-.02,u));
-    D=max(D,brk*(1.-lipL)*.62+cur*mix(1.,.72,lipL)*step(u,U_CREST+.2)*smoothstep(U_CREST+.16,U_CREST,u));
-    D=max(D,smoothstep(4.2,.3,q)*smoothstep(.20,.0,tipD)*smoothstep(.36,.60,clump)*.86);
+    float jete=smoothstep(-.35,-1.45,q), fil=texture(tFoam,vec2(w.x/1.5,w.y/13.)+.2).a*.55+texture(tFoam,vec2(w.x/.62,w.y/6.)).a*.45;
+    D=max(D,lipOn*mix(mix(.30,.72,smoothstep(.40,.66,fil))*mix(1.,.72,lipL),mix(1.12,.60,pow(lipL,.7))*(.52+.95*clump),jete)*smoothstep(U_CREST+.14,U_CREST-.02,u));
+    D=max(D,brk*(1.-lipL)*.62*jete+cur*mix(1.,.72,lipL)*step(u,U_CREST+.2)*smoothstep(U_CREST+.16,U_CREST,u));
+    D=max(D,smoothstep(4.2,.3,q)*smoothstep(.20,.0,tipD)*smoothstep(.36,.60,clump)*.58);
     D=max(D,smoothstep(.2,-2.8,q)*exp(-max(0.,zb-.1)*.42)*.93*step(U_CREST-.02,u));
     D=max(D,smoothstep(3.0,.2,q)*exp(-zb*1.5)*(.18+.62*smoothstep(.34,.62,n1)));
     D=mix(D,.86+.42*smoothstep(.34,.60,n1),smoothstep(-3.,-4.4,q)*smoothstep(U_CREST+.10,U_CREST-.05,u));
   } else {
     float lip=smoothstep(U_LIP0+.01,U_TIP,u); D=max(D,lip*brk*.55*smoothstep(-.1,-1.,q));
     float tk=smoothstep(U_LIP0-.13,U_TIP,u);                                                            // sous la crête : coulures puis bord blanc
-    D=max(D,smoothstep(3.6,.0,q)*tk*tk*(.16+.74*smoothstep(.40,.63,texture(tFoam,vec2(w.x/3.4,w.y/19.)+.7).a*.5+clump*.5)));
-    D=max(D,smoothstep(1.7,-.1,q)*smoothstep(.070,.004,tipD)*(.50+.95*clump));
+    D=max(D,smoothstep(2.6,-.4,q)*tk*tk*(.10+.42*smoothstep(.40,.63,texture(tFoam,vec2(w.x/3.4,w.y/19.)+.7).a*.5+clump*.5)));
+    D=max(D,smoothstep(.6,-.9,q)*smoothstep(.060,.004,tipD)*(.40+.80*clump));
     float toe=smoothstep(-1.5,-2.1,q)*exp(-max(0.,-vToe)/(1.0+1.4*broke))*step(vToe,.4); D=max(D,toe*1.1);
     float inT=smoothstep(-1.9,-3.4,q)*step(0.,vToe); D=max(D,inT*.95);
     D=max(D,smoothstep(-1.3,-2.2,q)*smoothstep(.9,.0,vToe/(hs*.35))*step(0.,vToe)*.75);
@@ -164,15 +173,19 @@ void main(){
   float str=max(face*.75,brk*float(back)*(1.-broke*.6));
   vec4 f0=vec4(0.),f2=vec4(0.); float foam=0.,ex=-1.; if(D>.03){ f0=tg(tFoam,vec2(1./6.5),vec2(0.)); f2=tg(tFoam,vec2(1./2.6),vec2(.31)); float f1r=str>.01?tg(tFoam,vec2(1./4.6,1./15.),vec2(.13)).r:0.;
   float strk=str>.01?tg(tFoam,vec2(1./6.,1./60.),vec2(0.)).a:.5, web=mix(f0.r,f1r,str), lace=web*.72+f2.r*.28+(strk-.5)*.30*str;
-  float th=1.06-D*.98, sw=.03+.10*smoothstep(12.,70.,dist)+.06*smoothstep(.6,1.,D); ex=lace-th; foam=smoothstep(-sw*.6,sw,ex)*smoothstep(0.,.12,D);
-  float corps=smoothstep(0.,.34,ex); foam*=mix(.46,1.,max(corps,smoothstep(.75,1.05,D)));                      // bords minces, coeur épais
+  float th=1.06-D*.98, sw=.045+.10*smoothstep(12.,70.,dist)+.06*smoothstep(.6,1.,D); ex=lace-th; foam=smoothstep(-sw*.6,sw,ex)*smoothstep(0.,.12,D);
+  float corps=smoothstep(0.,.34,ex); foam*=mix(.36,1.,max(corps,smoothstep(.75,1.05,D)));                      // bords minces, coeur épais
   foam=mix(foam,1.,smoothstep(.95,1.15,D)); float fine=tg(tFoam,vec2(1./1.1),vec2(0.)).g; foam*=mix(.60+.60*fine,1.,smoothstep(.45,.95,D)); foam=sat(foam); }
+  float fr0=smoothstep(3.2,.3,q)*smoothstep(-2.4,-1.2,q); if(fr0>.0&&tipD<.19&&dist<110.){ float t=tipD/(back?.12:.175), px=log2(max(dist,.5)*1.7);
+    float s1_=textureLod(tFoam,vec2(w.x/.85,w.y/8.5)+.13,px-1.6).a,s2_=textureLod(tFoam,vec2(w.x/2.1,w.y/19.)+.57,px-2.4).a,s3_=textureLod(tFoam,vec2(w.x/.34,w.y/3.1)+.4,px-.6).a,lg=textureLod(tFoam,vec2(w.x/7.,.3),2.).b;
+    float s=s1_*.42+s2_*.34+s3_*.24, h=mix(.35,1.15,smoothstep(.30,.68,lg))*mix(.45,1.,smoothstep(2.6,.2,q)); float v=1.-t/h;   // longueur des filets, inégale d'un endroit à l'autre
+    float fg=smoothstep(.0,.30,s-.62+v*.36)*smoothstep(0.,.45,v)*.80; float ef=textureLod(tFoam,vec2(w.x/.42,tipD*7.+w.y/40.),px-.8).r*.6+s3_*.4; fg=max(fg,smoothstep(.16,.0,tipD/h)*smoothstep(.34,.60,ef)*.8*smoothstep(1.5,.1,q)); foam=max(foam,fg*fr0*mix(1.,.45,smoothstep(.6,2.2,q))); }
   float farF=smoothstep(60.,400.,dist); foam=mix(foam,sat(D*D*1.1),farF*.8);
   // ---- eau
   // plus la normale varie d'un pixel à l'autre, plus le reflet s'étale : pas de scintillement
-  vec3 nx=dFdx(N),ny=dFdy(N); float vAA=min(.12,.5*(dot(nx,nx)+dot(ny,ny))); vec3 S=uSunCol,L=uSun; float R0=.02; float rough2=.0016+var*.9+vAA; float fr=R0+(1.-R0)*pow(1.-nv,5.)/(1.+rough2*26.);
+  vec3 nx=dFdx(N),ny=dFdy(N); float vAA=min(.12,.5*(dot(nx,nx)+dot(ny,ny))); vec3 S=uSunCol,L=uSun; float R0=.02; float rough2=.0016+var*.9+vAA+(back?.10:.03)*sat(D*1.4-.2)*smoothstep(3.,.5,q); float fr=R0+(1.-R0)*pow(1.-nv,5.)/(1.+rough2*26.);
   vec3 R=reflect(-V,N); R.y=abs(R.y)*.98+.02; R=normalize(R); float lod=clamp(1.2+log2(1.+rough2*420.),0.,7.);
-  vec3 sky=skyLod(R,lod);
+  lod=mix(lod,max(lod,5.4),face*smoothstep(90.,40.,dist)); vec3 sky=skyLod(R,lod); { float ls=dot(sky,vec3(.333)),cp=1.15*dot(uAmbUp+uAmbFwd,vec3(.333)); sky*=mix(1.,min(1.,cp/max(ls,1e-3)),face*smoothstep(90.,40.,dist)); } // le halo du soleil ne délave pas la face
   float occ=1.; { float dzc=max(.3,max(0.,-vP.z)+.8); if(R.z>0.&&!back){ float tE=(H*.92*smoothstep(60.,12.,abs(vP.x-uWave.x-8.))-vP.y)/dzc; occ=smoothstep(tE*.75,tE*1.25+.05,R.y/max(R.z,.02)); occ=mix(occ,1.,smoothstep(26.,60.,dzc)); } }
   float nw=smoothstep(72.,22.,abs(vP.x-uWave.x)); float vis=mix(1.,vX.x,.85*nw); occ=mix(1.,min(occ,smoothstep(.0,.55,vX.x)),nw);
   float ao=vis;
@@ -195,11 +208,11 @@ void main(){
   body*=1.+clamp(dot(sl,sl)*1.6,0.,.7);
   vec3 col=body+trans; vec3 wall=(uDeep*(ambL*2.+S*sunUp*.25)+uGlow*S*.012)*1.1;
   vec3 refl=mix(wall,sky,occ); 
-  vec3 Hh=normalize(V+L); float nh=max(dot(N,Hh),0.); float a2=rough2*2.+.0006; float t2=(1.-nh*nh)/(nh*nh); float dG=exp(-t2/a2)/(3.14159*a2*nh*nh*nh*nh); float fh=R0+(1.-R0)*pow(1.-max(dot(Hh,V),0.),5.);
-  float seam=smoothstep(.014,.004,tipD)*smoothstep(.10,.35,hn); fr*=1.-.92*seam; float spec=dG*fh/(4.*max(nv,.12))*(1.-seam); vec3 glint=S*min(spec*max(dot(N,L),0.)*.9,9.)*sh*occ; float gz=mix(1.,smoothstep(.02,.24,abs(dot(normalize(vN),V))),max(smoothstep(.45,.8,hn)*smoothstep(200.,90.,dist),smoothstep(.10,.03,abs(u-U_TIP))*smoothstep(.10,.35,hn))); glint*=gz; fr*=mix(.35,1.,gz);
+  vec3 Hh=normalize(V+L); float nh=max(dot(N,Hh),.05); float a2=rough2*2.+.0006; float t2=(1.-nh*nh)/(nh*nh); float dG=exp(-t2/a2)/(3.14159*a2*nh*nh*nh*nh); float fh=R0+(1.-R0)*pow(1.-max(dot(Hh,V),0.),5.);
+  float seam=smoothstep(.014,.004,tipD)*smoothstep(.10,.35,hn); fr*=1.-.92*seam; float spec=dG*fh/(4.*max(nv,.12))*(1.-seam); float sg=spec*max(dot(N,L),0.)*.9; vec3 glint=S*mix(min(sg,9.),.045*sg/(1.+sg*2.),face*smoothstep(90.,40.,dist))*sh*occ; float gz=mix(1.,smoothstep(.02,.24,abs(dot(normalize(vN),V))),max(smoothstep(.45,.8,hn)*smoothstep(200.,90.,dist),smoothstep(.10,.03,abs(u-U_TIP))*smoothstep(.10,.35,hn))); glint*=gz; fr*=mix(.35,1.,gz);
   col=col*(1.-fr)+refl*fr*mix(.6,1.,ao)+glint;
   // ---- mousse éclairée
-  vec3 fl=vec3(0.); if(foam>.004){ float px=log2(max(dist,.5)*1.7);                                     // empreinte d'un pixel, en niveaux de détail
+  vec3 fl=vec3(0.); if(foam>.015){ float px=log2(max(dist,.5)*1.7);                                     // empreinte d'un pixel, en niveaux de détail
   float b2=textureLod(tFoam,w/2.6+.31,px-1.4).b,b9=textureLod(tFoam,w/9.,px-3.2).b; const float e=.08; vec2 g=vec2(textureLod(tFoam,(w+vec2(e,0.))/2.6+.31,px-1.4).b,textureLod(tFoam,(w+vec2(0.,e))/2.6+.31,px-1.4).b)-b2; g*=1.25;
   vec2 g2=(vec2(textureLod(tFoam,(w+vec2(.3,0.))/9.,px-3.2).b,textureLod(tFoam,(w+vec2(0.,.3))/9.,px-3.2).b)-b9)*1.35;
   float thickF=smoothstep(.55,1.05,D); vec3 Nm=N0; float lm=back?smoothstep(-1.1,-3.2,q)*mix(1.,.75,lipL)*smoothstep(1.02,.80,u):0.; if(lm>.01){ const float E=.30; vec2 G2=vec2(0.); for(int i=0;i<2;i++){ vec2 e2=i==0?vec2(E,0.):vec2(0.,E); float s0=(textureLod(tFoam,(w+e2)/14.,1.).b-textureLod(tFoam,(w-e2)/14.,1.).b)*.62+(textureLod(tFoam,(w+e2)/5.,1.).b-textureLod(tFoam,(w-e2)/5.,1.).b)*.38; if(i==0) G2.x=s0; else G2.y=s0; } G2*=2.1*.115*H*lm/(2.*E); Nm=normalize(N0-T*G2.x-B*G2.y); }
@@ -207,8 +220,9 @@ void main(){
   vec3 Nf=normalize(Nm-(T*g.x+B*g.y)*(1.1+.5*thickF)-(T*g2.x+B*g2.y)*(1.3+.5*thickF)-T*sl.x*.5-B*sl.y*.5);
   float nl=dot(Nf,L); float wrap=sat((nl+.35)/1.35); float back2=pow(vs,3.)*.35*mix(1.,.3,thickF);
   float cav=mix(1.,.50+.60*smoothstep(.25,.62,f0.b*.6+f2.b*.4),thickF);
-  fl=S*(wrap*wrap*mix(.31,.25,thickF)*mix(.12,1.,sh)+back2*.40*mix(.5,1.,sh)+.034)+ambient(Nf)*1.12*mix(.42,1.,vis); fl*=cav; fl+=uGlow*S*.018*(1.-thickF*.7); fl*=vec3(.93,.965,.98);
+  fl=S*(wrap*wrap*mix(.31,.25,thickF)*mix(.12,1.,sh)+back2*.40*mix(.5,1.,sh)+.034)+ambient(Nf)*1.12*mix(.42,1.,vis); fl*=cav; fl+=uGlow*S*.018*(1.-thickF*.7); fl*=vec3(.93,.965,.98)*mix(1.,.84,thickF);
   { float c1=textureLod(tFoam,w/3.3+.6,px-1.8).r,c2=textureLod(tFoam,w/1.35+.1,px-.5).r; fl*=mix(1.,.60+.62*smoothstep(.10,.62,c1*.55+c2*.45),thickF*smoothstep(60.,14.,dist)*.8); vec4 m=textureLod(tFoam,w/.85,px+.2); float gr=m.b*.55+m.g*.45; fl*=mix(1.,.70+.62*gr,thickF*smoothstep(26.,5.,dist)); } // bulles et grains, de près
+  fl*=min(1.,.80/dot(S*.20+uAmbUp*.75,vec3(.333))); fl=mix(fl,fl*fl/(.25+fl)*1.38,thickF*.55); // exposée selon la lumière du moment, contraste gardé
   fl=mix(fl,fl*vec3(.80,.95,1.),(1.-vis)*.5); fl+=(1.-thickF)*face*(trans*.75+ambL*.24); }
   // sous une mousse fine, l'eau aérée est plus claire
   float aer=sat(max(D*1.1,smoothstep(-.30,.05,ex)*.9*smoothstep(.10,.42,D)))*(1.-foam); col+=aer*uGlow*(S*.035*mix(.35,1.,sh)+ambL*.16)*mix(.5,1.,vis);
@@ -218,7 +232,7 @@ void main(){
   col=min(col,vec3(mix(.42,60.,gz)));
   float al=1.;
 #ifdef LEVRE
-  float tear=smoothstep(.055,.0,tipD)*smoothstep(1.1,.0,q)*smoothstep(-2.7,-1.7,q); float hole=texture(tFoam,vec2(w.x/3.1,w.x/9.+tipD*2.6)+.2).r*.55+texture(tFoam,vec2(w.x/1.15,tipD*7.)).r*.45; if(tear>.0){ float hh=hole-tear*.62+.02; al=smoothstep(-.5,.5,hh/max(fwidth(hh),1e-4)); }
+  float tear=smoothstep(.075,.0,tipD)*smoothstep(1.6,.2,q)*smoothstep(-2.7,-1.7,q); float hole=texture(tFoam,vec2(w.x/1.7,w.y/23.+tipD*4.)+.2).r*.40+texture(tFoam,vec2(w.x/.40,tipD*9.)).a*.60; if(tear>.0){ float hh=hole-tear*.86+.06; al=smoothstep(-.5,.5,hh/max(fwidth(hh),1e-4)); }
   if(al<.05) discard;
 #endif
   o=vec4(max(col,vec3(0.)),al);

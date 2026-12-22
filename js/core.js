@@ -51,5 +51,5 @@ vec3 ambient(vec3 n){ vec3 s=n*n; return s.y*(n.y>0.?uAmbUp:mix(uAmbFwd,uAmbBack
 export const SHADOW_GLSL = `
 uniform sampler2DShadow tShadow; uniform mat4 uShadowM;
 float shadow(vec3 p,float bias){ vec4 s=uShadowM*vec4(p,1.); vec3 c=s.xyz*.5+.5; if(any(lessThan(c.xy,vec2(.01)))||any(greaterThan(c.xy,vec2(.99)))||c.z>1.) return 1.;
- float r=0.; vec2 t=vec2(1.3/2048.); for(int y=-1;y<2;y++)for(int x=-1;x<2;x++) r+=texture(tShadow,vec3(c.xy+vec2(x,y)*t,c.z-bias)); vec2 e=smoothstep(vec2(.5),vec2(.42),abs(c.xy-.5)); return mix(1.,r/9.,e.x*e.y); }
+ float r=0.; vec2 t=vec2(1.3/2048.); for(int i=0;i<4;i++) r+=2.25*texture(tShadow,vec3(c.xy+(vec2(i&1,i>>1)-.5)*1.7*t,c.z-bias)); vec2 e=smoothstep(vec2(.5),vec2(.42),abs(c.xy-.5)); return mix(1.,r/9.,e.x*e.y); }
 `;

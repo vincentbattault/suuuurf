@@ -27,7 +27,8 @@ Trackpad : le pointeur dirige, le clic remplace Espace. P pause, R recommencer, 
 
 - `js/player.js` : glisse, figures, score, chute
 - `js/wave.js` : forme de la vague (partagée par la physique et le rendu)
-- `js/ocean.js` : aspect de l'eau et de l'écume ; `js/lip.js` : embruns et gouttes de la lèvre ; `js/particles.js` : gerbes de la planche
+- `js/ocean.js` : aspect de l'eau et de l'écume ; `js/lip.js` : voile de vent, embruns et gouttes de la lèvre ; `js/particles.js` : gerbes de la planche
 - `js/surfer.js` : surfeur, poses et tenue ; `js/skeleton.js` : squelette ; `js/post.js` : flou, halo, couleurs
+- `js/pace.js` : cadence ; mesure l'écran et la carte graphique au chargement, puis baisse ou remonte la finesse du rendu si des images sautent
 - `js/sky.js` : les trois ambiances ; `js/camera.js` : cadrages
 - `tools/` : scripts qui ont fabriqué les ciels et le surfeur de `assets/`

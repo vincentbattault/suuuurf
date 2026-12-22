@@ -46,7 +46,7 @@ export class Spray {
     const M = this.mist, D = this.drop, X0 = pl.X;
     // gerbe des carres
     if (pl.mode === 'ride' || pl.mode === 'depart') {
-      const f = pl.f, V = pl.V, tr = Math.abs(pl.om || 0) / 2.6 * V / 10 + Math.abs(pl.slide) * 1.4, dir = Math.sign(pl.om || 1), tail = _t.set(-.72, .02, -.14 * dir * -1).applyQuaternion(surf.quat).add(surf.pos), fw = _f.set(1, 0, 0).applyQuaternion(surf.quat), rt = _r.set(0, 0, 1).applyQuaternion(surf.quat);
+      const f = pl.f, V = pl.V, tr = Math.abs(pl.om || 0) / 2.6 * V / 10 + Math.abs(pl.slide) * 1.4, dir = Math.sign(pl.om || 1), sg = pl.sens, tail = _t.set(-.72 * sg, .02, .14 * dir * sg).applyQuaternion(surf.quat).add(surf.pos), fw = _f.set(sg, 0, 0).applyQuaternion(surf.quat), rt = _r.set(0, 0, sg).applyQuaternion(surf.quat);
       const e = clamp(tr - .16, 0, 1.8), vx = pl.vel.x, vy = pl.vel.y, vz = pl.vel.z;
       for (let i = this.rate('rail', 7000 * e * e + 700 * e, dt); i > 0; i--) { const s = Math.random(), sp = V * rnd(.18, .52) * (.5 + e * .6), up = rnd(.35, 1.15) * V * .26 * (.45 + e * .75), k = rnd(-.55, .25); const px = tail.x + fw.x * (s * .5), py = tail.y + fw.y * (s * .5), pz = tail.z + fw.z * (s * .5);
         const wx = vx * .42 - rt.x * dir * sp + f.n.x * up + fw.x * k * 2, wy = vy * .42 - rt.y * dir * sp + f.n.y * up, wz = vz * .42 - rt.z * dir * sp + f.n.z * up;
