@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Suuurf</title>
+<meta name="claude:search" content="Suuurf est un jeu de surf en 3D dans le navigateur. On prend une vague tropicale sans fin, on carve, on passe dans le tube et on enchaîne des figures aériennes au clavier ou au trackpad. Rendu réaliste : eau turquoise à contre-jour, cumulus, île volcanique, trois lumières du jour au choix.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Prends une vague qui ne s'arrête jamais. Un jeu de surf 3D, au clavier ou au trackpad.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="Le surfeur sur la vague"></canvas>
+
+<section id="jeu" hidden>
+  <div id="hg"><div id="score">0</div><div id="lc"><span id="piste-c"><i id="jauge"></i></span><span id="combo"></span></div></div>
+  <div id="hd"><span id="vitesse">0</span> km/h</div>
+  <div id="figures" aria-live="polite"></div>
+  <div id="tube">Dans le tube <b id="tube-t"></b></div>
+  <div id="aide">
+    <p><kbd>←</kbd><kbd>→</kbd> tourner</p>
+    <p><kbd>↑</kbd> accélérer</p>
+    <p><kbd>↓</kbd> freiner pour le tube</p>
+    <p><kbd class="large">espace</kbd> sauter, tenir en l’air pour attraper la planche</p>
+  </div>
+</section>
+
+<section id="menu" hidden>
+  <div class="bloc">
+    <h1>Suuurf</h1>
+    <p class="intro">Une vague qui ne s’arrête jamais. Descends, remonte, décolle de la lèvre.</p>
+    <div class="actions"><button type="button" id="b-jouer" class="plein">Prendre la vague</button><button type="button" id="b-zen">Glisse libre</button></div>
+    <p id="record"></p>
+  </div>
+  <div class="bas">
+    <div id="ciels" role="group" aria-label="Lumière du jour"></div>
+    <p class="touches"><i><kbd>←</kbd><kbd>→</kbd> tourner</i> <i><kbd>↑</kbd> accélérer</i> <i><kbd>↓</kbd> freiner</i> <i><kbd class="large">espace</kbd> sauter</i> <span>ou le trackpad : le pointeur dirige, le clic saute</span></p>
+  </div>
+</section>
+
+<section id="pause" class="voile" hidden>
+  <div class="carte"><h2>Pause</h2>
+    <dl class="cmd"><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Tourner. En l’air, faire tourner la planche</dd><dt><kbd>↑</kbd></dt><dd>Accélérer. En l’air, salto arrière</dd><dt><kbd>↓</kbd></dt><dd>Freiner pour laisser le tube arriver. En l’air, salto avant</dd><dt><kbd class="large">espace</kbd></dt><dd>Charger puis sauter. En l’air, attraper la planche</dd><dt><kbd>T</kbd> <kbd>N</kbd> <kbd>M</kbd> <kbd>F</kbd></dt><dd>Lumière, musique, son, plein écran</dd></dl>
+    <div class="actions"><button type="button" id="b-reprendre" class="plein">Reprendre</button><button type="button" id="b-accueil2">Accueil</button></div></div>
+</section>
+
+<section id="fin" hidden>
+  <div class="bloc"><h2 id="fin-titre"></h2><div id="fin-score">0</div><dl id="fin-stats"></dl>
+    <div class="actions"><button type="button" id="b-encore" class="plein">Reprendre une vague</button><button type="button" id="b-accueil">Accueil</button></div></div>
+</section>
+
+<div id="toast" role="status"></div>
+<div id="charge"><div class="mot">Suuurf</div><div id="piste"><i id="barre"></i></div><p id="charge-txt">La houle se lève</p></div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

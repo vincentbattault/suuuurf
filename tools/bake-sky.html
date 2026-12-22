@@ -1,0 +1,160 @@
+<!doctype html><meta charset=utf-8><canvas id=c></canvas>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
+<script type="module">
+// Peint les panoramas de ciel (atmosphère + nuages volumétriques + île érodée) hors ligne. Lancé par bake-sky.mjs.
+import * as THREE from 'three';
+const R = new THREE.WebGLRenderer({ canvas: document.getElementById('c') }); R.autoClear = false;
+const cam = new THREE.Camera(), tri = new THREE.BufferGeometry();
+tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+const VS = `in vec3 position; void main(){ gl_Position=vec4(position,1.); }`;
+const mat = (fs, uniforms) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: 'precision highp float;precision highp int;precision highp sampler3D;precision highp sampler2D;out vec4 o;\n' + fs, uniforms, depthTest: false, depthWrite: false });
+const draw = (m, rt, layer = 0) => { const s = new THREE.Mesh(tri, m); s.frustumCulled = false; const sc = new THREE.Scene(); sc.add(s); R.setRenderTarget(rt, layer); R.render(sc, cam); };
+
+const HASH = `
+uvec3 pcg(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
+vec3 h3(ivec3 p){ return vec3(pcg(uvec3(p+ivec3(9000))))/4294967295.; }
+float perlin(vec3 p,int per){ ivec3 i=ivec3(floor(p)); vec3 f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.); float r=0.;
+ for(int k=0;k<8;k++){ ivec3 c=ivec3(k&1,(k>>1)&1,k>>2); vec3 g=h3(((i+c)%per+per)%per)*2.-1.; vec3 w=mix(1.-u,u,vec3(c)); r+=w.x*w.y*w.z*dot(normalize(g),f-vec3(c)); } return r; }
+float worley(vec3 p,int per){ ivec3 i=ivec3(floor(p)); vec3 f=fract(p); float d=9.;
+ for(int x=-1;x<2;x++)for(int y=-1;y<2;y++)for(int z=-1;z<2;z++){ ivec3 c=ivec3(x,y,z); vec3 g=h3(((i+c)%per+per)%per)+vec3(c)-f; d=min(d,dot(g,g)); } return 1.-min(1.,sqrt(d)); }
+`;
+const S3 = 128;
+const rt3 = new THREE.WebGL3DRenderTarget(S3, S3, S3, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+rt3.texture.wrapS = rt3.texture.wrapT = rt3.texture.wrapR = THREE.RepeatWrapping;
+const n3 = mat(HASH + `uniform float uZ; void main(){ vec3 p=vec3(gl_FragCoord.xy,uZ+.5)/${S3}.;
+ float pf=0.,a=1.,s=0.; int fr=4; for(int k=0;k<5;k++){ pf+=a*perlin(p*float(fr),fr); s+=a; a*=.55; fr*=2; } pf=clamp(pf/s*1.6+.5,0.,1.);
+ float w1=worley(p*4.,4)*.625+worley(p*8.,8)*.25+worley(p*16.,16)*.125, w2=worley(p*8.,8)*.625+worley(p*16.,16)*.25+worley(p*32.,32)*.125, w3=worley(p*16.,16)*.6+worley(p*32.,32)*.4;
+ float pw=clamp((pf-(w1-1.)*1.)/(2.-w1)*1.,0.,1.); o=vec4(pw,w1,w2,w3); }`, { uZ: { value: 0 } });
+for (let z = 0; z < S3; z++) { n3.uniforms.uZ.value = z; draw(n3, rt3, z); }
+
+// ---------- île : crête cannelée façon Na Pali, creusée par des gouttes d'eau
+const GX = 2048, GZ = 1024, CELL = 5.2;           // 10.6 km x 5.3 km
+function terrain() {
+  const h = new Float32Array(GX * GZ), rnd = (() => { let s = 12345; return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
+  const perm = new Uint32Array(65536).map(() => rnd() * 1e9);
+  const val = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, H = (a, b) => (perm[((a * 131 + b * 7919) & 65535)] % 10000) / 10000, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return (H(i, j) * (1 - u) + H(i + 1, j) * u) * (1 - v) + (H(i, j + 1) * (1 - u) + H(i + 1, j + 1) * u) * v; };
+  const fbm = (x, y, o) => { let a = .5, r = 0; for (let k = 0; k < o; k++) { r += a * val(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.2; a *= .5; } return r; };
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let j = 0; j < GZ; j++) for (let i = 0; i < GX; i++) {
+    const x = i / GX, z = j / GZ;                   // z=0 : trait de côte (vers nous), 1 : intérieur
+    const coast = 0.035 + 0.05 * fbm(x * 7, 3, 4) + 0.10 * ss(.62, .8, x) + .5 * ss(.8, 1, x);
+    const d = z - coast;
+    const ridge = 0.23 + 0.10 * (fbm(x * 4 + 5, 1.5, 3) - .4) + .08 * ss(.55, .8, x);
+    const top = (0.30 + 0.62 * Math.exp(-Math.pow((x - .66) / .085, 2)) + 0.42 * Math.exp(-Math.pow((x - .5) / .07, 2)) + .28 * Math.exp(-Math.pow((x - .36) / .1, 2))) * (.72 + .7 * (fbm(x * 15 + 3, 4.4, 5))) * (1 - ss(.78, .97, x)) * ss(-.05, .3, x + .1);
+    const prof = d < 0 ? 0 : Math.pow(ss(0, ridge, d), .82) * (1 - .55 * ss(ridge, .9, d));
+    const flute = Math.abs(fbm(x * 46 + 1.5 * fbm(x * 8, z * 8, 3), z * 6, 4) - .47) * 2;
+    h[j * GX + i] = d < 0 ? -30 : 4 + 900 * top * prof * (.80 + .5 * fbm(x * 22, z * 11, 6)) - 170 * (1 - flute) * prof * top * .8;
+  }
+  // érosion
+  const n = 900000;
+  for (let k = 0; k < n; k++) {
+    let x = rnd() * (GX - 3) + 1, y = rnd() * (GZ - 3) + 1, dx = 0, dy = 0, v = 1, w = 1, s = 0;
+    for (let t = 0; t < 70; t++) {
+      const i = x | 0, j = y | 0, u = x - i, q = y - j, o = j * GX + i, a = h[o], b = h[o + 1], c = h[o + GX], d = h[o + GX + 1];
+      const gx = (b - a) * (1 - q) + (d - c) * q, gy = (c - a) * (1 - u) + (d - b) * u, H = a * (1 - u) * (1 - q) + b * u * (1 - q) + c * (1 - u) * q + d * u * q;
+      if (H < 1) break;
+      dx = dx * .06 - gx * .94; dy = dy * .06 - gy * .94; const l = Math.hypot(dx, dy); if (l < 1e-5) break; dx /= l; dy /= l;
+      const nx = x + dx, ny = y + dy; if (nx < 1 || ny < 1 || nx > GX - 3 || ny > GZ - 3) break;
+      const ii = nx | 0, jj = ny | 0, uu = nx - ii, qq = ny - jj, oo = jj * GX + ii, H2 = h[oo] * (1 - uu) * (1 - qq) + h[oo + 1] * uu * (1 - qq) + h[oo + GX] * (1 - uu) * qq + h[oo + GX + 1] * uu * qq, dh = H2 - H;
+      const cap = Math.max(-dh, .02) * v * w * 5;
+      let amt; if (s > cap || dh > 0) { amt = dh > 0 ? Math.min(dh, s) : (s - cap) * .25; s -= amt; } else { amt = -Math.min((cap - s) * .32, -dh); s -= amt; }
+      h[o] += amt * (1 - u) * (1 - q); h[o + 1] += amt * u * (1 - q); h[o + GX] += amt * (1 - u) * q; h[o + GX + 1] += amt * u * q;
+      v = Math.sqrt(Math.max(0, v * v - dh * .12)); w *= .985; x = nx; y = ny;
+    }
+  }
+  const t = new THREE.DataTexture(h, GX, GZ, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t;
+}
+R.getContext().getExtension('OES_texture_float_linear');
+const tH = terrain(); window.terrainDone = true;
+
+const SKY = HASH + `
+uniform sampler3D tN; uniform sampler2D tH; uniform vec3 uSun; uniform vec2 uTile,uSize; uniform float uTurb,uCov,uSunI,uSeed,uTall; uniform vec3 uHaze,uTint;
+const float PI=3.14159265, RE=6.36e6, RA=6.46e6;
+const vec3 bR=vec3(5.8,13.5,33.1)*1e-6, bO=vec3(.65,1.881,.085)*1.5e-6;
+float sph(vec3 o_,vec3 d,float r){ float b=dot(o_,d),c=dot(o_,o_)-r*r,h=b*b-c; return h<0.?-1.:-b+sqrt(h); }
+vec3 dens(float h){ return vec3(exp(-h/8000.),exp(-h/1300.),max(0.,1.-abs(h-25000.)/15000.)); }
+vec3 sunT(vec3 p){ float t=sph(p,uSun,RA),b=dot(p,uSun); float c=dot(p,p)-RE*RE; if(b<0.&&b*b-c>0.) return vec3(0.); vec3 s=vec3(0.); for(int i=0;i<12;i++){ vec3 q=p+uSun*t*(float(i)+.5)/12.; s+=dens(length(q)-RE); } s*=t/12.; return exp(-(bR*s.x+4e-6*uTurb*1.1*s.y+bO*s.z)); }
+float hg(float m,float g){ return (1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*m,1.5)); }
+// diffusion jusqu'à la distance tmax ; T en sortie
+vec3 scatter(vec3 d,float tmax,out vec3 T){ vec3 p=vec3(0.,RE+20.,0.); float t=min(tmax,sph(p,d,RA)),m=dot(d,uSun); vec3 L=vec3(0.),od=vec3(0.); float pr=0.;
+ float pR=3./(16.*PI)*(1.+m*m),pM=hg(m,.78)*.85+hg(m,.3)*.15; float bm=4e-6*uTurb;
+ for(int i=0;i<48;i++){ float a=(float(i)+1.)/48.; float t1=t*a*a,dt=t1-pr; vec3 q=p+d*(pr+dt*.5); pr=t1; vec3 k=dens(length(q)-RE)*dt; vec3 mid=od+k*.5; od+=k; vec3 Tv=exp(-(bR*mid.x+bm*1.1*mid.y+bO*mid.z)); vec3 s=sunT(q);
+  L+=Tv*(s*(bR*k.x*pR+bm*k.y*pM)+ (bR*k.x+bm*k.y)*(s*.06+vec3(.008,.010,.014)*smoothstep(.05,.7,uSun.y)*.6)); }
+ T=exp(-(bR*od.x+bm*1.1*od.y+bO*od.z)); return L*uSunI; }
+float rm(float x,float a,float b,float c,float d){ return c+(x-a)/(b-a)*(d-c); }
+const float C0=900.,C1=3000.;
+float cloud(vec3 p,bool fine){ float h=(p.y-C0)/(C1-C0); if(h<0.||h>1.) return 0.;
+ vec3 q=p+vec3(uSeed*1000.,0.,uSeed*700.);
+ vec4 w=texture(tN,vec3(q.x,0.,q.z)/23000.+vec3(.1,.37,.2)), w2=texture(tN,vec3(q.x,0.,q.z)/8200.+vec3(.6,.11,.4));
+ float cov=clamp((w.x*.45+w2.x*.55-uCov-.11*(1.-smoothstep(3500.,13000.,length(p.xz))))/.12,-.25,1.); if(cov<=-.25) return 0.;
+ vec3 wq=q+vec3(180.,0.,120.)*h; vec4 n=texture(tN,wq/3900.); 
+ float s=1.05*cov-1.25*pow(h/uTall,1.15)+.95*(n.y-.52)+.35*(n.x-.5); if(s<-.62) return 0.;
+ vec4 f=texture(tN,wq/1500.+vec3(.3,.1,.7)); s+=.55*(f.y-.5); if(!fine) return smoothstep(-.02,.3,s+.03)*smoothstep(0.,.03,h);
+ vec4 g=texture(tN,q/520.+vec3(.2,.6,.1)), k=texture(tN,q/170.); s+=.30*(g.y-.5)+.17*(k.y-.5)+.07*(k.w-.5);
+ return smoothstep(.0,.26,s)*smoothstep(0.,.02+.02*f.z,h); }
+float lightOD(vec3 p){ float s=0.,st=45.; for(int i=0;i<9;i++){ p+=uSun*st; s+=cloud(p,i<5)*st; st*=1.45; } return s; }
+vec4 clouds(vec3 d,vec3 skyC,vec3 zen,vec3 hor,float j){ vec3 p0=vec3(0.,RE+4.,0.); float ta=sph(p0,d,RE+C0),tb=sph(p0,d,RE+C1); if(d.y<0.||ta>90000.) return vec4(0.,0.,0.,1.);
+ tb=min(tb,ta+60000.); vec3 st=sunT(vec3(0.,RE+1800.,0.))*uSunI; float m=dot(d,uSun); float T=1.; vec3 L=vec3(0.); float t=ta; float big=clamp((tb-ta)/90.,60.,260.),sm=big*.16; t+=j*sm; bool in_=false; int miss=0; float dist=0.,dw=0.;
+ for(int i=0;i<900&&t<tb&&T>.01;i++){ vec3 q=p0+d*t; vec3 c=vec3(q.x,length(q)-RE,q.z); 
+  if(!in_){ if(cloud(c,false)>0.){ in_=true; miss=0; t-=big; t=max(t,ta); } else t+=big; continue; }
+  float dn=cloud(c,true); if(dn>.001){ miss=0; float k=dn*.075; float od=lightOD(c)*.075; float h=(c.y-C0)/(C1-C0);
+   vec3 S=vec3(0.); float a=1.,b=1.,g=1.; for(int o_=0;o_<4;o_++){ S+=st*a*exp(-od*b)*(hg(m,.82*g)*.35+hg(m,-.15*g)*.25+hg(m,.35*g)*.4); a*=.55; b*=.32; g*=.55; }
+   S*=2.1*mix(1.,1.-exp(-k*60.-.25),.5);
+   S+=mix(hor*.55+zen*.15,zen*.75+hor*.35,smoothstep(0.,.7,h))*uTint*.32*mix(.55,1.,exp(-dn*1.2)); 
+   float e=exp(-k*sm); L+=T*S*(1.-e); dist+=t*T*(1.-e); dw+=T*(1.-e); T*=e; } else if(++miss>7) in_=false;
+  t+=sm; }
+ dist/=max(dw,1e-4); float ap=exp(-dist/38000.); L=mix(skyC*(1.-T),L,ap); return vec4(L,T); }
+float cirrus(vec3 d){ if(d.y<.02) return 0.; vec2 p=d.xz/(d.y+.12)*.9; p=mat2(.86,.5,-.5,.86)*p; float w=texture(tN,vec3(p*.09,.3)).x; p.x*=.32; p+=.35*vec2(w); float a=texture(tN,vec3(p*.35,.7)).x*.5+texture(tN,vec3(p*.9,.2)).x*.3+texture(tN,vec3(p*2.3,.5)).x*.2; return smoothstep(.62,1.,a+w*.3-.08)*smoothstep(.02,.25,d.y); }
+// ---------- île : boîte [x0..], côte vers z=-1500
+const vec2 B0=vec2(-5200.,-1350.), BS=vec2(${(GX * CELL).toFixed(1)},${(GZ * CELL).toFixed(1)});
+float ter(vec2 p){ vec2 uv=vec2((p.x-B0.x)/BS.x,(B0.y-p.y)/BS.y); if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) return -30.; return texture(tH,uv).x; }
+float fb(vec2 p){ return texture(tN,vec3(p/900.,.2)).x*.55+texture(tN,vec3(p/260.,.6)).y*.45; }
+float trees(vec2 p){ return texture(tN,vec3(p/420.,.4)).w*9.+texture(tN,vec3(p/150.,.8)).w*4.5; }
+float terF(vec2 p){ float h=ter(p); return h<1.?h:h+(trees(p)-6.)*smoothstep(3.,40.,h); }
+bool island(vec3 d,vec3 sky,out vec3 col){ if(d.z>-.02) return false; vec3 ro=vec3(0.,3.,0.); float t=max(1200.,(B0.y+40.)/d.z*.98); float tm=min(16000.,(B0.y-BS.y)/d.z); float h=0.; bool hit=false; float pt=t;
+ for(int i=0;i<1100&&t<tm;i++){ vec3 p=ro+d*t; if(p.y>1500.) return false; h=p.y-terF(p.xz); if(h<0.){ hit=true; break; } pt=t; t+=max(h*.28,1.6+t*.0004); }
+ if(!hit) return false; for(int i=0;i<9;i++){ float m=.5*(pt+t); vec3 p=ro+d*m; if(p.y<terF(p.xz)) t=m; else pt=m; }
+ vec3 p=ro+d*t; float H=ter(p.xz); float e=5.; vec3 ng=normalize(vec3(ter(p.xz-vec2(e,0.))-ter(p.xz+vec2(e,0.)),2.*e,ter(p.xz-vec2(0.,e))-ter(p.xz+vec2(0.,e))));
+ float f=2.2; vec3 n=normalize(vec3(terF(p.xz-vec2(f,0.))-terF(p.xz+vec2(f,0.)),2.*f,terF(p.xz-vec2(0.,f))-terF(p.xz+vec2(0.,f))));
+ float v=fb(p.xz),v2=texture(tN,vec3(p.xz/2300.,.9)).x; 
+ vec3 g=mix(vec3(.028,.062,.014),vec3(.075,.125,.026),smoothstep(.3,.75,v)); g=mix(g,vec3(.13,.135,.04),smoothstep(.5,.8,v2)*.6);
+ vec3 rk=mix(vec3(.10,.065,.045),vec3(.17,.125,.09),texture(tN,vec3(p.x/90.,p.y/40.,p.z/90.)).y); float rs=smoothstep(.52,.36,ng.y+.16*(v-.5)); vec3 al=mix(g,rk,rs*.75);
+ al*=.55+.6*smoothstep(2.,12.,trees(p.xz)); 
+ float beach=smoothstep(9.,4.,p.y)*smoothstep(.75,.95,ng.y+.15); al=mix(al,vec3(.52,.42,.28),beach);
+ float surf=smoothstep(3.6,1.5,p.y); al=mix(al,vec3(.85),surf);
+ float sh=1.; { float s=14.; for(int i=0;i<60;i++){ vec3 q=p+uSun*s+vec3(0.,3.,0.); if(q.y>1300.) break; float k=q.y-ter(q.xz); sh=min(sh,.5+.5*clamp(k/(s*.05),-1.,1.)); if(sh<.02) break; s+=max(12.,k*.5); } }
+ float ao=0.; for(int i=0;i<10;i++){ float a=float(i)*2.4; float r=18.+float(i)*22.; vec2 q=p.xz+r*vec2(cos(a),sin(a)); ao+=clamp((ter(q)-p.y)/r,0.,1.4); } ao=exp(-ao/10.*2.3);
+ vec3 sT=sunT(vec3(0.,RE+300.,0.))*uSunI; float nl=max(0.,dot(n,uSun)); float back=pow(max(0.,dot(d,uSun)),4.)*.12;
+ vec3 T; vec3 amb=uHaze; col=al*(sT/PI*(nl*sh+back*sh)*1.15+amb*ao*(.55+.45*n.y)*1.1); col+=al*sT*.02*ao;
+ float mist=exp(-max(p.y,0.)/70.); float dz=t*(.8+.9*mist); float ap=1.-exp(-dz/9500.); vec3 hz=mix(sky,uHaze,.35)*1.; col=mix(col,hz,clamp(ap,0.,1.)); return true; }
+void main(){ vec3 acc=vec3(0.); ivec2 px=ivec2(gl_FragCoord.xy+uTile);
+ vec3 T,zen=scatter(vec3(0.,1.,0.),1e9,T),hor=.5*(scatter(normalize(vec3(uSun.z,.12,-uSun.x)),1e9,T)+scatter(normalize(vec3(-uSun.x,.12,-uSun.z)),1e9,T));
+ const int SS=3; for(int s=0;s<SS;s++){ vec3 r=h3(ivec3(px,s*7+3)); vec2 uv=(gl_FragCoord.xy+uTile+vec2(float(s)/float(SS),fract(float(s)*.618))-.33)/uSize; 
+ float a=(uv.x-.5)*2.*PI,az=a; for(int i=0;i<8;i++) az-=(az+.7*sin(az)-a)/(1.+.7*cos(az)*.98+.0); float el=uv.y*uv.y*PI*.5; 
+ vec3 d=vec3(cos(el)*cos(az),sin(el),cos(el)*sin(az)); vec3 c=scatter(d,1e9,T); vec3 isl; 
+ if(island(d,c,isl)) c=isl; else { float ci=cirrus(d); float m=dot(d,uSun); vec3 st=sunT(vec3(0.,RE+7000.,0.))*uSunI; c=mix(c,c*.6+st*(hg(m,.7)*.5+.035)*.8+zen*.2,ci*.34*T.y); vec4 k=clouds(d,c,zen,hor,r.x); c=c*k.w+k.xyz; }
+ acc+=c; }
+ o=vec4(acc/float(SS),1.); }`;
+
+window.bake = async (o) => {
+  const W = o.w, H = o.h, TW = 256, TH = 160, rt = new THREE.WebGLRenderTarget(TW, TH, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+  const el = o.el * Math.PI / 180, az = o.az * Math.PI / 180, sun = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+  const m = mat(SKY, { tN: { value: rt3.texture }, tH: { value: tH }, uSun: { value: sun }, uTile: { value: new THREE.Vector2() }, uSize: { value: new THREE.Vector2(W, H) }, uTurb: { value: o.turb }, uCov: { value: o.cov }, uSunI: { value: 20 }, uSeed: { value: o.seed }, uTall: { value: o.tall ?? 1 }, uTint: { value: new THREE.Vector3(...(o.tint ?? [1, 1, 1])) }, uHaze: { value: new THREE.Vector3(...o.haze) } });
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'), buf = new Float32Array(TW * TH * 4);
+  const irr = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], iw = [0, 0, 0, 0, 0], dirs = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]; let mx = 0;
+  for (let y = 0; y < H; y += TH) { for (let x = 0; x < W; x += TW) {
+    m.uniforms.uTile.value.set(x, y); draw(m, rt); R.readRenderTargetPixels(rt, 0, 0, TW, TH, buf);
+    const im = cx.createImageData(TW, TH);
+    for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) {
+      const s = (j * TW + i) * 4, t = ((TH - 1 - j) * TW + i) * 4;
+      for (let k = 0; k < 3; k++) { const c = Math.max(0, Math.min(60, buf[s + k] * o.exp || 0)); mx = Math.max(mx, c); const e = Math.sqrt(c / (1 + c)); im.data[t + k] = Math.min(255, e * 255 + (Math.random() + Math.random()) * .5); } im.data[t + 3] = 255;
+      if ((i & 7) === 0 && (j & 3) === 0) { const v = (y + j) / H, e2 = v * v * Math.PI / 2, a = ((x + i) / W - .5) * 2 * Math.PI; let A = a; for (let q = 0; q < 8; q++) A -= (A + .7 * Math.sin(A) - a) / (1 + .7 * Math.cos(A)); const d = [Math.cos(e2) * Math.cos(A), Math.sin(e2), Math.cos(e2) * Math.sin(A)], sa = Math.cos(e2) * v / (1 + .7 * Math.cos(A)); dirs.forEach((D, q) => { const c = Math.max(0, D[0] * d[0] + D[1] * d[1] + D[2] * d[2]) * sa; for (let k = 0; k < 3; k++) irr[q][k] += Math.min(6, buf[s + k] * o.exp) * c; iw[q] += c; }); }
+    }
+    cx.putImageData(im, x, H - y - TH);
+  } await new Promise(r => setTimeout(r)); }
+  const st = mat(SKY.replace(/void main\(\)\{[\s\S]*$/, 'void main(){ o=vec4(sunT(vec3(0.,RE+10.,0.))*uSunI,1.); }'), m.uniforms); draw(st, rt); R.readRenderTargetPixels(rt, 0, 0, 1, 1, buf);
+  const meta = { sun: sun.toArray(), sunColor: [0, 1, 2].map(k => buf[k] * o.exp), amb: irr.map((v, q) => v.map(c => c / iw[q])), max: mx };
+  const b = await new Promise(r => cv.toBlob(r, 'image/webp', o.quality ?? .9)); const a = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); rt.dispose(); return { meta, data: btoa(s) };
+};
+window.ready = true;
+</script>
